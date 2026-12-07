@@ -100,7 +100,8 @@ fn download(
         .request_with_progress(Request::get(url.to_owned()), on_progress)?
         .with_successful_status()?;
 
-    let file_name = guess_file_name(url, res.get_header("content-disposition").ok());
+    let content_disposition = res.get_header("content-disposition").unwrap_or_default();
+    let file_name = guess_file_name(url, &content_disposition);
     if to_file {
         pb.println(format!("Saving to: {file_name}"));
     } else {
@@ -134,15 +135,13 @@ fn download(
 
 /// Guess the file name from the `Content-Disposition` header, falling back to
 /// the last URL path component before any `#` fragment.
-fn guess_file_name(url: &str, content_disposition: Option<Vec<String>>) -> &str {
-    if let Some(headers) = content_disposition {
-        if let Some(name) = headers
-            .iter()
-            .filter_map(|h| file_name_from_content_disposition(h))
-            .next()
-        {
-            return name;
-        }
+fn guess_file_name<'a>(url: &'a str, content_disposition: &'a [String]) -> &'a str {
+    if let Some(name) = content_disposition
+        .iter()
+        .filter_map(|h| file_name_from_content_disposition(h))
+        .next()
+    {
+        return name;
     }
     // TODO: use URL manipulation helpers from the backend when available
     // instead of hand-rolling parsing here.
@@ -175,23 +174,23 @@ mod tests {
     #[test]
     fn guess_file_name_cases() {
         assert_eq!(
-            guess_file_name("https://example.com/files/a.zip", None),
+            guess_file_name("https://example.com/files/a.zip", &[]),
             "a.zip"
         );
         // Fragment is stripped.
         assert_eq!(
-            guess_file_name("https://example.com/files/a.zip#sha256=abc", None),
+            guess_file_name("https://example.com/files/a.zip#sha256=abc", &[]),
             "a.zip"
         );
         // Header wins over the URL.
         assert_eq!(
             guess_file_name(
                 "https://example.com/download?id=1",
-                Some(vec!["attachment; filename=\"b.tar.gz\"".into()]),
+                &["attachment; filename=\"b.tar.gz\"".into()],
             ),
             "b.tar.gz"
         );
         // Nothing usable falls back to index.html.
-        assert_eq!(guess_file_name("https://example.com/", None), "index.html");
+        assert_eq!(guess_file_name("https://example.com/", &[]), "index.html");
     }
 }
