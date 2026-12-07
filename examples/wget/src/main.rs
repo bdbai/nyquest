@@ -114,7 +114,7 @@ fn download(
     let mut body = res.into_read();
     if to_file {
         // Truncate any existing file, like `curl -O` does.
-        let mut file = File::create(&file_name)?;
+        let mut file = File::create(file_name)?;
         // Reserve disk space up front when the response size is known.
         if let Some(total) = content_length {
             file.set_len(total)?;
@@ -134,7 +134,7 @@ fn download(
 
 /// Guess the file name from the `Content-Disposition` header, falling back to
 /// the last URL path component before any `#` fragment.
-fn guess_file_name(url: &str, content_disposition: Option<Vec<String>>) -> String {
+fn guess_file_name(url: &str, content_disposition: Option<Vec<String>>) -> &str {
     if let Some(headers) = content_disposition {
         if let Some(name) = headers
             .iter()
@@ -150,17 +150,17 @@ fn guess_file_name(url: &str, content_disposition: Option<Vec<String>>) -> Strin
     let before_query = before_fragment.split('?').next().unwrap_or(before_fragment);
     let name = before_query.rsplit('/').next().unwrap_or("");
     if name.is_empty() {
-        "index.html".to_string()
+        "index.html"
     } else {
-        name.to_string()
+        name
     }
 }
 
-fn file_name_from_content_disposition(header: &str) -> Option<String> {
+fn file_name_from_content_disposition(header: &str) -> Option<&str> {
     header.split(';').find_map(|param| {
         let (key, value) = param.split_once('=')?;
         if key.trim().eq_ignore_ascii_case("filename") {
-            let name = value.trim().trim_matches('"').trim().to_string();
+            let name = value.trim().trim_matches('"').trim();
             (!name.is_empty()).then_some(name)
         } else {
             None
