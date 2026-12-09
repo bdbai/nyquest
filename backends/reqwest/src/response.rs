@@ -11,10 +11,7 @@ use http_body::Body as _;
 use nyquest_interface::Result as NyquestResult;
 
 use crate::error::ReqwestBackendError;
-#[cfg(all(
-    any(feature = "async-progress", feature = "blocking-progress"),
-    any(feature = "async", feature = "blocking")
-))]
+#[cfg(all(feature = "progress", any(feature = "async", feature = "blocking")))]
 use crate::progress::{normalize_total, ProgressTracker};
 
 pub(crate) struct ReqwestResponse {
@@ -23,10 +20,7 @@ pub(crate) struct ReqwestResponse {
     #[cfg(any(feature = "async-stream", feature = "blocking-stream"))]
     buffer: Bytes,
     max_response_buffer_size: Option<u64>,
-    #[cfg(all(
-        any(feature = "async-progress", feature = "blocking-progress"),
-        any(feature = "async", feature = "blocking")
-    ))]
+    #[cfg(all(feature = "progress", any(feature = "async", feature = "blocking")))]
     progress: Option<std::sync::Arc<ProgressTracker>>,
 }
 
@@ -41,18 +35,12 @@ impl ReqwestResponse {
             #[cfg(any(feature = "async-stream", feature = "blocking-stream"))]
             buffer: Bytes::new(),
             max_response_buffer_size,
-            #[cfg(all(
-                any(feature = "async-progress", feature = "blocking-progress"),
-                any(feature = "async", feature = "blocking")
-            ))]
+            #[cfg(all(feature = "progress", any(feature = "async", feature = "blocking")))]
             progress: None,
         }
     }
 
-    #[cfg(all(
-        any(feature = "async-progress", feature = "blocking-progress"),
-        any(feature = "async", feature = "blocking")
-    ))]
+    #[cfg(all(feature = "progress", any(feature = "async", feature = "blocking")))]
     pub fn set_progress(&mut self, tracker: std::sync::Arc<ProgressTracker>) {
         // Normalize zero to None for consistency with other backends.
         let total = self.body.size_hint().exact().and_then(normalize_total);
@@ -135,10 +123,7 @@ impl ReqwestResponse {
             Some(Err(e)) => Err(io::Error::other(e)),
             Some(Ok(f)) => {
                 let data = f.into_data().ok().filter(|d| !d.is_empty());
-                #[cfg(all(
-                    any(feature = "async-progress", feature = "blocking-progress"),
-                    any(feature = "async", feature = "blocking")
-                ))]
+                #[cfg(all(feature = "progress", any(feature = "async", feature = "blocking")))]
                 if let Some(data) = &data {
                     if let Some(progress) = &self.progress {
                         progress.add_downloaded(data.len() as u64);

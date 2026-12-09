@@ -191,7 +191,7 @@ impl nyquest_interface::r#async::AsyncClient for CurlMultiClient {
         Ok(res)
     }
 
-    #[cfg(feature = "async-progress")]
+    #[cfg(feature = "progress")]
     async fn request_with_progress(
         &self,
         req: nyquest_interface::r#async::Request,

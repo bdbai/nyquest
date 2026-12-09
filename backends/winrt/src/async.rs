@@ -1,11 +1,11 @@
 use std::io;
 use std::pin::{pin, Pin};
-#[cfg(feature = "async-progress")]
+#[cfg(feature = "progress")]
 use std::sync::Arc;
 
 use nyquest_interface::client::ClientOptions;
 use nyquest_interface::r#async::{AsyncBackend, AsyncClient, AsyncResponse, Request};
-#[cfg(feature = "async-progress")]
+#[cfg(feature = "progress")]
 use nyquest_interface::ProgressReporter;
 use nyquest_interface::Result as NyquestResult;
 use windows::Web::Http::HttpCompletionOption;
@@ -23,7 +23,7 @@ use crate::error::IntoNyquestResult;
 use crate::ibuffer::IBufferExt;
 use crate::request::create_body;
 use crate::response::WinrtResponse;
-#[cfg(not(feature = "async-progress"))]
+#[cfg(not(feature = "progress"))]
 use crate::response_size_limiter::ResponseSizeLimiter;
 use crate::timer::Timer;
 use timer_ext::AsyncTimeoutExt;
@@ -44,9 +44,9 @@ impl WinrtClient {
     async fn send_request_async(
         &self,
         req: Request,
-        #[cfg(feature = "async-progress")] progress: Option<Arc<dyn ProgressReporter>>,
+        #[cfg(feature = "progress")] progress: Option<Arc<dyn ProgressReporter>>,
     ) -> NyquestResult<WinrtAsyncResponse> {
-        #[cfg(feature = "async-progress")]
+        #[cfg(feature = "progress")]
         let progress_sink = progress.map(|reporter| {
             use crate::progress::WinrtProgressSink;
 
@@ -89,7 +89,7 @@ impl WinrtClient {
                 .client
                 .SendRequestWithOptionAsync(&req_msg, HttpCompletionOption::ResponseHeadersRead)
                 .into_nyquest_result()?;
-            #[cfg(feature = "async-progress")]
+            #[cfg(feature = "progress")]
             if let Some(sink) = &progress_sink {
                 crate::progress::hook_send_progress(&send_op, sink)?;
             }
@@ -103,11 +103,11 @@ impl WinrtClient {
         #[allow(unused_mut)]
         let mut inner =
             WinrtResponse::new(res, self.max_response_buffer_size, timer).into_nyquest_result()?;
-        #[cfg(feature = "async-progress")]
+        #[cfg(feature = "progress")]
         if let Some(sink) = &progress_sink {
             sink.set_body_total(inner.content_length);
         }
-        #[cfg(feature = "async-progress")]
+        #[cfg(feature = "progress")]
         {
             inner.progress_sink = progress_sink;
         }
@@ -140,22 +140,22 @@ impl AsyncResponse for WinrtAsyncResponse {
             .into_nyquest_result()?
             .ReadAsStringAsync()
             .into_nyquest_result()?;
-        #[cfg(feature = "async-progress")]
+        #[cfg(feature = "progress")]
         let progress_guard = crate::progress::hook_read_task_progress(
             &task,
             self.inner.progress_sink.as_ref(),
             self.inner.max_response_buffer_size,
         )?;
-        #[cfg(not(feature = "async-progress"))]
+        #[cfg(not(feature = "progress"))]
         let size_limiter =
             ResponseSizeLimiter::hook_progress(self.inner.max_response_buffer_size, &task)?;
         let res = task
             .timeout_by(&mut self.inner.request_timer)
             .await
             .map(|r| r.to_string_lossy());
-        #[cfg(feature = "async-progress")]
+        #[cfg(feature = "progress")]
         let content = progress_guard.assert_size(res)?;
-        #[cfg(not(feature = "async-progress"))]
+        #[cfg(not(feature = "progress"))]
         let content = size_limiter.assert_size(res)?;
         Ok(content)
     }
@@ -168,22 +168,22 @@ impl AsyncResponse for WinrtAsyncResponse {
             .into_nyquest_result()?
             .ReadAsBufferAsync()
             .into_nyquest_result()?;
-        #[cfg(feature = "async-progress")]
+        #[cfg(feature = "progress")]
         let progress_guard = crate::progress::hook_read_task_progress(
             &task,
             self.inner.progress_sink.as_ref(),
             self.inner.max_response_buffer_size,
         )?;
-        #[cfg(not(feature = "async-progress"))]
+        #[cfg(not(feature = "progress"))]
         let size_limiter =
             ResponseSizeLimiter::hook_progress(self.inner.max_response_buffer_size, &task)?;
         let res = task
             .timeout_by(&mut self.inner.request_timer)
             .await
             .and_then(|b| b.to_vec());
-        #[cfg(feature = "async-progress")]
+        #[cfg(feature = "progress")]
         let arr = progress_guard.assert_size(res)?;
-        #[cfg(not(feature = "async-progress"))]
+        #[cfg(not(feature = "progress"))]
         let arr = size_limiter.assert_size(res)?;
         Ok(arr)
     }
@@ -197,7 +197,7 @@ impl nyquest_interface::r#async::futures_io::AsyncRead for WinrtAsyncResponse {
         buf: &mut [u8],
     ) -> std::task::Poll<io::Result<usize>> {
         let read_len = std::task::ready!(Pin::new(&mut self.read_task).poll_read(cx, buf))?;
-        #[cfg(feature = "async-progress")]
+        #[cfg(feature = "progress")]
         if read_len > 0 {
             if let Some(sink) = self.inner.progress_sink.as_ref() {
                 sink.on_body_chunk(read_len as u64);
@@ -211,13 +211,13 @@ impl AsyncClient for WinrtClient {
     type Response = WinrtAsyncResponse;
 
     async fn request(&self, req: Request) -> nyquest_interface::Result<Self::Response> {
-        #[cfg(feature = "async-progress")]
+        #[cfg(feature = "progress")]
         return self.send_request_async(req, None).await;
-        #[cfg(not(feature = "async-progress"))]
+        #[cfg(not(feature = "progress"))]
         return self.send_request_async(req).await;
     }
 
-    #[cfg(feature = "async-progress")]
+    #[cfg(feature = "progress")]
     async fn request_with_progress(
         &self,
         req: Request,

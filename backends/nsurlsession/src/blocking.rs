@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use nyquest_interface::blocking::{BlockingBackend, BlockingClient, BlockingResponse, Request};
 use nyquest_interface::client::ClientOptions;
-#[cfg(feature = "blocking-progress")]
+#[cfg(feature = "progress")]
 use nyquest_interface::ProgressReporter;
 use nyquest_interface::Result as NyquestResult;
 use objc2::runtime::ProtocolObject;
@@ -84,7 +84,7 @@ impl NSUrlSessionBlockingClient {
     fn do_request(
         &self,
         req: Request,
-        #[cfg(feature = "blocking-progress")] progress: Option<Arc<dyn ProgressReporter>>,
+        #[cfg(feature = "progress")] progress: Option<Arc<dyn ProgressReporter>>,
     ) -> nyquest_interface::Result<NSUrlSessionBlockingResponse> {
         let waker = GenericWaker::Blocking(Arc::new(BlockingWaker::new_from_current_thread()));
         let (task, mut writer) = self.inner.build_data_task(req, &waker, |s| {
@@ -104,7 +104,7 @@ impl NSUrlSessionBlockingClient {
         })?;
         let shared = {
             let delegate = DataTaskDelegate::new(waker, self.inner.allow_redirects);
-            #[cfg(feature = "blocking-progress")]
+            #[cfg(feature = "progress")]
             if let Some(progress) = progress {
                 delegate.set_progress_reporter(progress);
             }
@@ -150,13 +150,13 @@ impl BlockingClient for NSUrlSessionBlockingClient {
     type Response = NSUrlSessionBlockingResponse;
 
     fn request(&self, req: Request) -> nyquest_interface::Result<Self::Response> {
-        #[cfg(feature = "blocking-progress")]
+        #[cfg(feature = "progress")]
         return self.do_request(req, None);
-        #[cfg(not(feature = "blocking-progress"))]
+        #[cfg(not(feature = "progress"))]
         return self.do_request(req);
     }
 
-    #[cfg(feature = "blocking-progress")]
+    #[cfg(feature = "progress")]
     fn request_with_progress(
         &self,
         req: Request,

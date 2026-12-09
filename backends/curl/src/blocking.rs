@@ -217,7 +217,7 @@ impl nyquest_interface::blocking::BlockingClient for CurlEasyClient {
         })
     }
 
-    #[cfg(feature = "blocking-progress")]
+    #[cfg(feature = "progress")]
     fn request_with_progress(
         &self,
         req: Request,

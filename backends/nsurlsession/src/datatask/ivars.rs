@@ -1,11 +1,11 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
-#[cfg(any(feature = "async-progress", feature = "blocking-progress"))]
+#[cfg(feature = "progress")]
 use std::sync::Arc;
 use std::sync::Mutex;
 
 use arc_swap::{ArcSwapAny, ArcSwapOption};
 use nyquest_interface::Error as NyquestError;
-#[cfg(any(feature = "async-progress", feature = "blocking-progress"))]
+#[cfg(feature = "progress")]
 use nyquest_interface::ProgressReporter;
 use objc2_foundation::NSURLResponse;
 
@@ -31,13 +31,13 @@ pub(super) struct DataTaskIvarsShared {
     /// Progress reporter for `request_with_progress`. Retained for as long as
     /// the transfer (including response body consumption) may report progress.
     /// Never executes user code; backend threads only call `report()`.
-    #[cfg(any(feature = "async-progress", feature = "blocking-progress"))]
+    #[cfg(feature = "progress")]
     pub(super) progress: ArcSwapOption<SharedProgressReporter>,
 }
 
 /// Sized wrapper so `Arc<dyn ProgressReporter>` (unsized `dyn`, which
 /// `arc-swap` cannot hold directly via `RefCnt`) can be stored lock-free.
-#[cfg(any(feature = "async-progress", feature = "blocking-progress"))]
+#[cfg(feature = "progress")]
 #[derive(Clone)]
 pub(super) struct SharedProgressReporter(pub Arc<dyn ProgressReporter>);
 

@@ -71,7 +71,7 @@ impl BlockingClient {
     ///
     /// The `on_progress` callback is invoked with complete [`crate::Progress`]
     /// snapshots.
-    #[cfg(feature = "blocking-progress")]
+    #[cfg(feature = "progress")]
     pub fn request_with_progress(
         &self,
         req: Request,

@@ -1,26 +1,23 @@
 #[cfg(test)]
 mod tests {
-    #[cfg(all(feature = "blocking", feature = "blocking-progress"))]
+    #[cfg(feature = "blocking")]
     use std::sync::{Arc, Mutex};
 
-    #[cfg(any(feature = "blocking-progress", feature = "async-progress"))]
     use http_body_util::{Full, StreamBody};
-    #[cfg(any(feature = "blocking-progress", feature = "async-progress"))]
     use hyper::body::{Bytes, Frame};
-    #[cfg(any(feature = "blocking-progress", feature = "async-progress"))]
     use nyquest::Request as NyquestRequest;
 
-    #[cfg(all(feature = "blocking", feature = "blocking-progress"))]
+    #[cfg(feature = "blocking")]
     use nyquest::blocking::Body as NyquestBlockingBody;
-    #[cfg(all(feature = "async", feature = "async-progress"))]
+    #[cfg(feature = "async")]
     use nyquest::r#async::Body as NyquestAsyncBody;
 
     // Used for `TOKIO_RT` in async tests; blocking tests refer to the
     // fixture helpers via qualified `crate::` paths.
-    #[cfg(all(feature = "async", feature = "async-progress"))]
+    #[cfg(feature = "async")]
     use crate::*;
 
-    #[cfg(all(feature = "blocking", feature = "blocking-progress"))]
+    #[cfg(feature = "blocking")]
     fn collect_blocking() -> (
         Arc<Mutex<Vec<nyquest::Progress>>>,
         impl Fn(nyquest::Progress) + Send + Sync + 'static,
@@ -33,7 +30,7 @@ mod tests {
         (collected, cb)
     }
 
-    #[cfg(all(feature = "blocking", feature = "blocking-progress"))]
+    #[cfg(feature = "blocking")]
     #[test]
     fn test_blocking_download_progress() {
         const PATH: &str = "progress/blocking_download";
@@ -75,7 +72,7 @@ mod tests {
         let _ = last;
     }
 
-    #[cfg(all(feature = "blocking", feature = "blocking-progress"))]
+    #[cfg(feature = "blocking")]
     #[test]
     fn test_blocking_upload_progress() {
         const PATH: &str = "progress/blocking_upload";
@@ -110,7 +107,7 @@ mod tests {
         );
     }
 
-    #[cfg(all(feature = "blocking", feature = "blocking-progress"))]
+    #[cfg(feature = "blocking")]
     #[test]
     fn test_blocking_unknown_totals() {
         const PATH: &str = "progress/blocking_unknown_totals";
@@ -149,7 +146,7 @@ mod tests {
         assert!(reports.iter().any(|p| p.downloaded > 0));
     }
 
-    #[cfg(all(feature = "blocking", feature = "blocking-progress"))]
+    #[cfg(feature = "blocking")]
     #[test]
     fn test_blocking_combined_snapshots() {
         const PATH: &str = "progress/blocking_combined";
@@ -179,7 +176,7 @@ mod tests {
         assert_eq!(last.downloaded as usize, DOWNLOAD_BODY.len());
     }
 
-    #[cfg(all(feature = "async", feature = "async-progress"))]
+    #[cfg(feature = "async")]
     #[test]
     fn test_async_upload_and_download_progress() {
         use futures_util::StreamExt as _;
@@ -276,7 +273,7 @@ mod tests {
         });
     }
 
-    #[cfg(all(feature = "async", feature = "async-progress"))]
+    #[cfg(feature = "async")]
     #[test]
     fn test_async_unknown_totals_and_lifecycle() {
         use futures_util::StreamExt as _;
@@ -365,7 +362,7 @@ mod tests {
         });
     }
 
-    #[cfg(all(feature = "async", feature = "async-progress"))]
+    #[cfg(feature = "async")]
     #[test]
     fn test_async_stream_dropped_before_completion() {
         const PATH: &str = "progress/async_stream_drop";
@@ -387,7 +384,7 @@ mod tests {
         });
     }
 
-    #[cfg(all(feature = "async", feature = "async-progress"))]
+    #[cfg(feature = "async")]
     #[test]
     fn test_async_response_dropped_before_completion() {
         use futures_util::StreamExt as _;
@@ -448,7 +445,7 @@ mod tests {
         });
     }
 
-    #[cfg(all(feature = "async", feature = "async-progress"))]
+    #[cfg(feature = "async")]
     #[test]
     fn test_async_no_tokio_handle_and_cross_thread() {
         // `request_with_progress` itself does not require a Tokio handle, and

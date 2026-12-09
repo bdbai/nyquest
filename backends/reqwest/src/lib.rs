@@ -36,7 +36,7 @@ cfg_if::cfg_if! {
         mod response;
         mod runtime;
         #[cfg(all(
-            any(feature = "async-progress", feature = "blocking-progress"),
+            feature = "progress",
             any(feature = "async", feature = "blocking")
         ))]
         mod progress;

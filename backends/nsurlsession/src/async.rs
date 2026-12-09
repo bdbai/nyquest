@@ -5,7 +5,7 @@ use std::task::Poll;
 
 use nyquest_interface::client::ClientOptions;
 use nyquest_interface::r#async::{AsyncBackend, AsyncClient, AsyncResponse};
-#[cfg(feature = "async-progress")]
+#[cfg(feature = "progress")]
 use nyquest_interface::ProgressReporter;
 use nyquest_interface::Result as NyquestResult;
 use objc2::runtime::ProtocolObject;
@@ -94,7 +94,7 @@ impl NSUrlSessionAsyncClient {
     async fn do_request(
         &self,
         req: nyquest_interface::r#async::Request,
-        #[cfg(feature = "async-progress")] progress: Option<Arc<dyn ProgressReporter>>,
+        #[cfg(feature = "progress")] progress: Option<Arc<dyn ProgressReporter>>,
     ) -> NyquestResult<NSUrlSessionAsyncResponse> {
         let waker = GenericWaker::Async(Arc::new(AsyncWaker::new()));
         let (task, mut writer) = self.inner.build_data_task(req, &waker, |s| {
@@ -114,7 +114,7 @@ impl NSUrlSessionAsyncClient {
         })?;
         let shared = {
             let delegate = DataTaskDelegate::new(waker, self.inner.allow_redirects);
-            #[cfg(feature = "async-progress")]
+            #[cfg(feature = "progress")]
             if let Some(progress) = progress {
                 delegate.set_progress_reporter(progress);
             }
@@ -160,13 +160,13 @@ impl AsyncClient for NSUrlSessionAsyncClient {
         &self,
         req: nyquest_interface::r#async::Request,
     ) -> NyquestResult<Self::Response> {
-        #[cfg(feature = "async-progress")]
+        #[cfg(feature = "progress")]
         return self.do_request(req, None).await;
-        #[cfg(not(feature = "async-progress"))]
+        #[cfg(not(feature = "progress"))]
         return self.do_request(req).await;
     }
 
-    #[cfg(feature = "async-progress")]
+    #[cfg(feature = "progress")]
     async fn request_with_progress(
         &self,
         req: nyquest_interface::r#async::Request,

@@ -11,12 +11,12 @@ use std::borrow::Cow;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
-#[cfg(feature = "async-progress")]
+#[cfg(feature = "progress")]
 use std::sync::Arc;
 
 use super::Request as AsyncRequest;
 use crate::client::ClientOptions;
-#[cfg(feature = "async-progress")]
+#[cfg(feature = "progress")]
 use crate::progress::ProgressReporter;
 use crate::Result;
 
@@ -46,7 +46,7 @@ pub trait AsyncClient: Clone + Send + Sync + 'static {
     /// The default implementation delegates to [`AsyncClient::request`],
     /// ignoring the reporter, for backends that do not implement progress
     /// tracking.
-    #[cfg(feature = "async-progress")]
+    #[cfg(feature = "progress")]
     fn request_with_progress(
         &self,
         req: AsyncRequest,

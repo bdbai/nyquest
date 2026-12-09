@@ -243,7 +243,7 @@ impl MultiEasy {
         self.easy_mut().as_callback_mut().state.get_headers()
     }
 
-    #[cfg(feature = "blocking-progress")]
+    #[cfg(feature = "progress")]
     pub fn set_progress(
         &mut self,
         progress: Option<std::sync::Arc<dyn nyquest_interface::ProgressReporter>>,

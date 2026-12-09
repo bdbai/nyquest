@@ -2,12 +2,12 @@
 
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(any(feature = "async-progress", feature = "blocking-progress"))]
+#[cfg(feature = "progress")]
 use std::sync::Arc;
 
 use arc_swap::ArcSwapAny;
 use block2::DynBlock;
-#[cfg(any(feature = "async-progress", feature = "blocking-progress"))]
+#[cfg(feature = "progress")]
 use nyquest_interface::ProgressReporter;
 use nyquest_interface::{Error as NyquestError, Result as NyquestResult};
 use objc2::rc::Retained;
@@ -22,7 +22,7 @@ use objc2_foundation::{
 use crate::error::IntoNyquestResult;
 
 use super::generic_waker::GenericWaker;
-#[cfg(any(feature = "async-progress", feature = "blocking-progress"))]
+#[cfg(feature = "progress")]
 use super::ivars::SharedProgressReporter;
 use super::ivars::{DataTaskIvars, DataTaskIvarsShared};
 
@@ -71,7 +71,7 @@ define_class!(
             self.callback_URLSession_task_didCompleteWithError(session, task, error);
         }
 
-        #[cfg(any(feature = "async-progress", feature = "blocking-progress"))]
+        #[cfg(feature = "progress")]
         #[unsafe(method(URLSession:task:didSendBodyData:totalBytesSent:totalBytesExpectedToSend:))]
         fn URLSession_task_didSendBodyData_totalBytesSent_totalBytesExpectedToSend(
             &self,
@@ -135,7 +135,7 @@ impl DataTaskDelegate {
                 received_error: Default::default(),
                 response_buffer: Default::default(),
                 max_response_buffer_size: u64::MAX.into(),
-                #[cfg(any(feature = "async-progress", feature = "blocking-progress"))]
+                #[cfg(feature = "progress")]
                 progress: Default::default(),
             },
             redirects_allowed: if allow_redirects { 30 } else { 0 }.into(),
@@ -148,7 +148,7 @@ impl DataTaskDelegate {
     ///
     /// The reporter is retained for as long as the transfer (including
     /// response body consumption) may report progress.
-    #[cfg(any(feature = "async-progress", feature = "blocking-progress"))]
+    #[cfg(feature = "progress")]
     pub(crate) fn set_progress_reporter(&self, reporter: std::sync::Arc<dyn ProgressReporter>) {
         self.ivars()
             .shared
@@ -226,7 +226,7 @@ impl DataTaskDelegate {
         }
         buffer.extend_from_slice(data);
         drop(buffer);
-        #[cfg(any(feature = "async-progress", feature = "blocking-progress"))]
+        #[cfg(feature = "progress")]
         self.report_upload_download(
             data_task.countOfBytesSent(),
             data_task.countOfBytesExpectedToSend(),
@@ -236,7 +236,7 @@ impl DataTaskDelegate {
         ivars.shared.waker.wake();
     }
 
-    #[cfg(any(feature = "async-progress", feature = "blocking-progress"))]
+    #[cfg(feature = "progress")]
     fn callback_URLSession_task_didSendBodyData(
         &self,
         _session: &NSURLSession,
@@ -265,7 +265,7 @@ impl DataTaskDelegate {
     /// if a reporter is set.
     ///
     /// Only calls [`ProgressReporter::report`]; never executes user code.
-    #[cfg(any(feature = "async-progress", feature = "blocking-progress"))]
+    #[cfg(feature = "progress")]
     fn report_upload_download(
         &self,
         uploaded: i64,

@@ -91,7 +91,7 @@ impl<E: AsRawEasyMut, C: EasyCallback> EasyWithCallback<E, C> {
             raw.as_mut()
                 .setopt_ptr(curl_sys::CURLOPT_SEEKFUNCTION, seek_callback::<E, C> as _)
                 .with_easy_context("setopt SEEKFUNCTION")?;
-            #[cfg(any(feature = "async-progress", feature = "blocking-progress"))]
+            #[cfg(feature = "progress")]
             {
                 raw.as_mut()
                     .setopt_long(curl_sys::CURLOPT_NOPROGRESS, 0)
@@ -243,7 +243,7 @@ extern "C" fn seek_callback<E: AsRawEasyMut, C: EasyCallback>(
     .unwrap_or(curl_sys::CURL_SEEKFUNC_FAIL)
 }
 
-#[cfg(any(feature = "async-progress", feature = "blocking-progress"))]
+#[cfg(feature = "progress")]
 extern "C" fn progress_callback<E: AsRawEasyMut, C: EasyCallback>(
     userdata: *mut c_void,
     dltotal: f64,

@@ -20,7 +20,7 @@ pub struct WinHttpBlockingResponse {
     max_response_buffer_size: Option<u64>,
     /// Progress tracker retained for the duration of response body consumption.
     /// Backend threads never execute user code; reports go only through it.
-    #[cfg(feature = "blocking-progress")]
+    #[cfg(feature = "progress")]
     pub(super) progress: Option<Arc<crate::progress::WinHttpProgressTracker>>,
 }
 
@@ -40,7 +40,7 @@ impl WinHttpBlockingResponse {
             status,
             content_length,
             max_response_buffer_size,
-            #[cfg(feature = "blocking-progress")]
+            #[cfg(feature = "progress")]
             progress: None,
         }
     }
@@ -63,7 +63,7 @@ impl std::io::Read for WinHttpBlockingResponse {
             let uninit =
                 unsafe { std::slice::from_raw_parts_mut(buf.as_mut_ptr() as *mut _, buf.len()) };
             let bytes_read = self.request.read_data(uninit)?;
-            #[cfg(feature = "blocking-progress")]
+            #[cfg(feature = "progress")]
             if bytes_read > 0 {
                 if let Some(progress) = self.progress.as_ref() {
                     progress.add_downloaded(bytes_read as u64);
@@ -133,7 +133,7 @@ impl BlockingResponse for WinHttpBlockingResponse {
                 break;
             }
             unsafe { result.set_len(offset + bytes_read as usize) };
-            #[cfg(feature = "blocking-progress")]
+            #[cfg(feature = "progress")]
             if let Some(progress) = self.progress.as_ref() {
                 progress.add_downloaded(bytes_read as u64);
             }

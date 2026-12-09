@@ -40,7 +40,7 @@ impl BlockingClient for ReqwestBlockingClient {
     }
 
     fn request(&self, req: Request) -> NyquestResult<Self::Response> {
-        #[cfg(feature = "blocking-progress")]
+        #[cfg(feature = "progress")]
         {
             struct Noop;
             impl nyquest_interface::ProgressReporter for Noop {
@@ -48,14 +48,14 @@ impl BlockingClient for ReqwestBlockingClient {
             }
             self.request_with_progress(req, Arc::new(Noop))
         }
-        #[cfg(not(feature = "blocking-progress"))]
+        #[cfg(not(feature = "progress"))]
         {
             let handle = self.inner.managed_runtime.get_handle_for_blocking();
             block_on_with_handle(&handle, || execute_request(self, req))
         }
     }
 
-    #[cfg(feature = "blocking-progress")]
+    #[cfg(feature = "progress")]
     fn request_with_progress(
         &self,
         req: Request,
@@ -97,7 +97,7 @@ impl BlockingClient for ReqwestBlockingClient {
     }
 }
 
-#[cfg(not(feature = "blocking-progress"))]
+#[cfg(not(feature = "progress"))]
 async fn execute_request(
     this: &ReqwestBlockingClient,
     req: Request,
@@ -134,7 +134,7 @@ async fn execute_request(
     )?)
 }
 
-#[cfg(feature = "blocking-progress")]
+#[cfg(feature = "progress")]
 async fn execute_request_with_progress(
     this: &ReqwestBlockingClient,
     req: Request,
@@ -192,7 +192,7 @@ pub struct ReqwestBlockingResponse {
 }
 
 impl ReqwestBlockingResponse {
-    #[cfg(not(feature = "blocking-progress"))]
+    #[cfg(not(feature = "progress"))]
     fn new(
         response: reqwest::Response,
         max_response_buffer_size: Option<u64>,
@@ -206,7 +206,7 @@ impl ReqwestBlockingResponse {
         })
     }
 
-    #[cfg(feature = "blocking-progress")]
+    #[cfg(feature = "progress")]
     fn new_with_progress(
         response: reqwest::Response,
         max_response_buffer_size: Option<u64>,

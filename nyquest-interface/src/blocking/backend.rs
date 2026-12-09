@@ -9,12 +9,12 @@
 #[cfg(feature = "cookies")]
 use std::borrow::Cow;
 use std::fmt;
-#[cfg(feature = "blocking-progress")]
+#[cfg(feature = "progress")]
 use std::sync::Arc;
 
 use super::Request;
 use crate::client::ClientOptions;
-#[cfg(feature = "blocking-progress")]
+#[cfg(feature = "progress")]
 use crate::progress::ProgressReporter;
 use crate::Result;
 
@@ -38,7 +38,7 @@ pub trait BlockingClient: Clone + Send + Sync + 'static {
     /// The default implementation delegates to [`BlockingClient::request`],
     /// ignoring the reporter, for backends that do not implement progress
     /// tracking.
-    #[cfg(feature = "blocking-progress")]
+    #[cfg(feature = "progress")]
     fn request_with_progress(
         &self,
         req: Request,

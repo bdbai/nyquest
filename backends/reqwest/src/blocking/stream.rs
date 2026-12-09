@@ -19,12 +19,12 @@ enum MaybeReadingStream {
 pub(super) struct BlockingStreamBody {
     stream_maybe_reading: Mutex<MaybeReadingStream>,
     remaining_size: Option<u64>,
-    #[cfg(feature = "blocking-progress")]
+    #[cfg(feature = "progress")]
     progress: Option<std::sync::Arc<crate::progress::ProgressTracker>>,
 }
 
 impl BlockingStreamBody {
-    #[cfg(not(feature = "blocking-progress"))]
+    #[cfg(not(feature = "progress"))]
     pub fn new(stream: BoxedStream) -> Self {
         let remaining_size = match &stream {
             BoxedStream::Sized { content_length, .. } => Some(*content_length),
@@ -36,7 +36,7 @@ impl BlockingStreamBody {
         }
     }
 
-    #[cfg(feature = "blocking-progress")]
+    #[cfg(feature = "progress")]
     pub fn new_with_progress(
         stream: BoxedStream,
         progress: Option<std::sync::Arc<crate::progress::ProgressTracker>>,
@@ -91,7 +91,7 @@ impl http_body::Body for BlockingStreamBody {
                             if let Some(remaining_size) = &mut this.remaining_size {
                                 *remaining_size = remaining_size.saturating_sub(buf.len() as u64);
                             }
-                            #[cfg(feature = "blocking-progress")]
+                            #[cfg(feature = "progress")]
                             if let Some(progress) = &this.progress {
                                 progress.add_uploaded(buf.len() as u64);
                             }

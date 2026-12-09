@@ -84,10 +84,10 @@ fn handle_send_complete(ctx: &RequestContext) {
     // non-streaming body is handed to WinHTTP inline with the send request,
     // so its transfer completes here (streaming bodies leave an empty buffer
     // and report per chunk when their writes complete).
-    #[cfg(feature = "async-progress")]
+    #[cfg(feature = "progress")]
     let (_, body_len) = ctx.get_body_ptr();
     ctx.set_send_complete();
-    #[cfg(feature = "async-progress")]
+    #[cfg(feature = "progress")]
     ctx.report_uploaded(body_len as u64);
 }
 
@@ -127,7 +127,7 @@ unsafe fn handle_read_complete(
 ) {
     let bytes_read = status_info_len as usize;
     ctx.set_read_complete(status_info as _, bytes_read);
-    #[cfg(feature = "async-progress")]
+    #[cfg(feature = "progress")]
     ctx.report_downloaded(bytes_read as u64);
 }
 

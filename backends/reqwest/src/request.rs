@@ -56,11 +56,13 @@ fn convert_header_value(k: &str, v: Cow<'static, str>) -> Result<HeaderValue> {
 /// Plain (non-progress) request builder.
 ///
 /// Compiled whenever any non-progress request path can use it: the async path
-/// without `async-progress`, the blocking path without `blocking-progress`,
+/// without `progress`, the blocking path without `progress`,
 /// or wasm (whose progress variant is unavailable).
 #[cfg(any(
-    all(feature = "async", not(feature = "async-progress")),
-    all(feature = "blocking", not(feature = "blocking-progress")),
+    all(
+        not(feature = "progress"),
+        any(feature = "async", feature = "blocking")
+    ),
     target_arch = "wasm32"
 ))]
 fn build_request_generic<S>(
@@ -161,7 +163,7 @@ fn build_request_generic<S>(
 /// Builds a request like [`build_request_generic`], but wraps byte bodies in a
 /// progress-tracking body so uploads of non-stream bodies are reported.
 #[cfg(all(
-    any(feature = "async-progress", feature = "blocking-progress"),
+    feature = "progress",
     not(target_arch = "wasm32"),
     any(feature = "async", feature = "blocking")
 ))]
@@ -288,8 +290,10 @@ impl ReqwestClient {
     ///
     /// See [`build_request_generic`] for when this is compiled.
     #[cfg(any(
-        all(feature = "async", not(feature = "async-progress")),
-        all(feature = "blocking", not(feature = "blocking-progress")),
+        all(
+            not(feature = "progress"),
+            any(feature = "async", feature = "blocking")
+        ),
         target_arch = "wasm32"
     ))]
     pub fn request<S>(
@@ -308,7 +312,7 @@ impl ReqwestClient {
     }
 
     #[cfg(all(
-        any(feature = "async-progress", feature = "blocking-progress"),
+        feature = "progress",
         not(target_arch = "wasm32"),
         any(feature = "async", feature = "blocking")
     ))]

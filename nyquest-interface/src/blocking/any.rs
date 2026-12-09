@@ -16,7 +16,7 @@ use std::sync::Arc;
 use super::backend::BlockingResponse;
 use super::Request;
 use crate::client::ClientOptions;
-#[cfg(feature = "blocking-progress")]
+#[cfg(feature = "progress")]
 use crate::progress::ProgressReporter;
 #[cfg(feature = "blocking-ws")]
 use crate::websocket::{WebSocketMessage, WebSocketResult};
@@ -39,7 +39,7 @@ pub trait AnyBlockingClient: Any + Send + Sync + 'static {
     /// Sends an HTTP request and returns the response.
     fn request(&self, req: Request) -> crate::Result<Box<dyn AnyBlockingResponse>>;
     /// Sends an HTTP request with progress reporting.
-    #[cfg(feature = "blocking-progress")]
+    #[cfg(feature = "progress")]
     fn request_with_progress(
         &self,
         req: Request,
@@ -152,7 +152,7 @@ where
         Ok(Box::new(self.request(req)?))
     }
 
-    #[cfg(feature = "blocking-progress")]
+    #[cfg(feature = "progress")]
     fn request_with_progress(
         &self,
         req: Request,

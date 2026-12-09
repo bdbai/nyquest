@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
 use curl::easy::WriteError;
-#[cfg(feature = "async-progress")]
+#[cfg(feature = "progress")]
 use nyquest_interface::ProgressReporter;
 
 use super::pause::EasyPause;
 use super::shared::SharedRequestStates;
 use crate::curl_ng::easy::EasyCallback;
-#[cfg(feature = "async-progress")]
+#[cfg(feature = "progress")]
 use crate::progress::make_progress;
 
 #[derive(Default)]
@@ -15,7 +15,7 @@ pub(crate) struct AsyncHandler {
     pub(super) ctx: Arc<SharedRequestStates>,
     // To be filled after Easy2 is constructed
     pub(crate) pause: Option<EasyPause>,
-    #[cfg(feature = "async-progress")]
+    #[cfg(feature = "progress")]
     pub(crate) progress: Option<Arc<dyn ProgressReporter>>,
 }
 
@@ -31,7 +31,7 @@ impl AsyncHandler {
         Some(AsyncHandlerRef { ctx, pause })
     }
 
-    #[cfg(feature = "async-progress")]
+    #[cfg(feature = "progress")]
     pub fn set_progress(&mut self, progress: Option<Arc<dyn ProgressReporter>>) {
         self.progress = progress;
     }
@@ -127,7 +127,7 @@ impl EasyCallback for AsyncHandler {
         curl::easy::SeekResult::Fail
     }
 
-    #[cfg(feature = "async-progress")]
+    #[cfg(feature = "progress")]
     fn report_progress(&self, dltotal: i64, dlnow: i64, ultotal: i64, ulnow: i64) {
         if let Some(progress) = &self.progress {
             progress.report(make_progress(dltotal, dlnow, ultotal, ulnow));

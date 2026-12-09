@@ -19,7 +19,7 @@ use futures_core::future::BoxFuture;
 use super::backend::AsyncResponse;
 use super::Request;
 use crate::client::ClientOptions;
-#[cfg(feature = "async-progress")]
+#[cfg(feature = "progress")]
 use crate::progress::ProgressReporter;
 #[cfg(feature = "async-ws")]
 use crate::websocket::{WebSocketError, WebSocketMessage, WebSocketResult};
@@ -49,7 +49,7 @@ pub trait AnyAsyncClient: Any + Send + Sync + 'static {
     /// Sends an HTTP request and returns the response.
     fn request(&self, req: Request) -> BoxFuture<'_, Result<Pin<Box<dyn AnyAsyncResponse>>>>;
     /// Sends an HTTP request with progress reporting.
-    #[cfg(feature = "async-progress")]
+    #[cfg(feature = "progress")]
     fn request_with_progress(
         &self,
         req: Request,
@@ -182,7 +182,7 @@ where
         }) as _
     }
 
-    #[cfg(feature = "async-progress")]
+    #[cfg(feature = "progress")]
     fn request_with_progress(
         &self,
         req: Request,

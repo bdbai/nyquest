@@ -19,16 +19,16 @@ cfg_if::cfg_if! {
         mod cookies;
         mod error;
         mod ibuffer;
-        #[cfg(any(feature = "async-progress", feature = "blocking-progress"))]
+        #[cfg(feature = "progress")]
         mod progress;
         mod request;
         mod response;
-        // Needed by the async path without `async-progress` and by the
-        // blocking path without `blocking-progress` (each side reports
-        // through its own progress sink when its progress feature is on).
-        #[cfg(any(
-            all(feature = "async", not(feature = "async-progress")),
-            all(feature = "blocking", not(feature = "blocking-progress"))
+        // Needed when `progress` is off to enforce `max_response_buffer_size`
+        // on the enabled request paths. With `progress` on, each side reports
+        // through its own progress sink instead.
+        #[cfg(all(
+            not(feature = "progress"),
+            any(feature = "async", feature = "blocking")
         ))]
         mod response_size_limiter;
         mod string_pair;

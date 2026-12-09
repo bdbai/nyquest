@@ -8,7 +8,7 @@ use nyquest_interface::Result as NyquestResult;
 
 use super::response::WinHttpBlockingResponse;
 use crate::error::WinHttpResultExt;
-#[cfg(feature = "blocking-progress")]
+#[cfg(feature = "progress")]
 use crate::progress::WinHttpProgressTracker;
 use crate::request::{
     create_request, method_to_cwstr, prepare_additional_headers, prepare_body, PreparedBody,
@@ -37,7 +37,7 @@ impl WinHttpBlockingClient {
     fn request_single(
         &self,
         req: Request,
-        #[cfg(feature = "blocking-progress")] progress: Option<
+        #[cfg(feature = "progress")] progress: Option<
             std::sync::Arc<dyn nyquest_interface::ProgressReporter>,
         >,
     ) -> NyquestResult<WinHttpBlockingResponse> {
@@ -59,7 +59,7 @@ impl WinHttpBlockingClient {
 
         let body_len = prepared_body.body_len();
 
-        #[cfg(feature = "blocking-progress")]
+        #[cfg(feature = "progress")]
         let progress_tracker = progress.map(|reporter| {
             // A zero or unknown length means the total is unknown.
             let upload_total = body_len.and_then(crate::progress::normalize_total);
@@ -80,7 +80,7 @@ impl WinHttpBlockingClient {
             // will not read the body data until send() returns.
             PreparedBody::Complete { data, .. } => unsafe {
                 request.send(data.as_ptr(), data.len(), 0).into_nyquest()?;
-                #[cfg(feature = "blocking-progress")]
+                #[cfg(feature = "progress")]
                 if let Some(tracker) = &progress_tracker {
                     tracker.add_uploaded(data.len() as u64);
                 }
@@ -88,7 +88,7 @@ impl WinHttpBlockingClient {
             #[cfg(feature = "blocking-stream")]
             PreparedBody::Stream { stream_parts, .. } => {
                 let uploaded = self.send_streaming_request(&request, stream_parts, body_len)?;
-                #[cfg(feature = "blocking-progress")]
+                #[cfg(feature = "progress")]
                 if let Some(tracker) = &progress_tracker {
                     tracker.add_uploaded(uploaded);
                 }
@@ -106,7 +106,7 @@ impl WinHttpBlockingClient {
         let status = request.query_status_code().into_nyquest()?;
         let content_length = request.query_content_length();
 
-        #[cfg(feature = "blocking-progress")]
+        #[cfg(feature = "progress")]
         if let Some(tracker) = &progress_tracker {
             tracker.set_download_total(content_length);
         }
@@ -121,7 +121,7 @@ impl WinHttpBlockingClient {
             content_length,
             self.session.options.max_response_buffer_size,
         );
-        #[cfg(feature = "blocking-progress")]
+        #[cfg(feature = "progress")]
         {
             response.progress = progress_tracker;
         }
@@ -133,13 +133,13 @@ impl BlockingClient for WinHttpBlockingClient {
     type Response = WinHttpBlockingResponse;
 
     fn request(&self, req: Request) -> NyquestResult<Self::Response> {
-        #[cfg(feature = "blocking-progress")]
+        #[cfg(feature = "progress")]
         return self.request_single(req, None);
-        #[cfg(not(feature = "blocking-progress"))]
+        #[cfg(not(feature = "progress"))]
         return self.request_single(req);
     }
 
-    #[cfg(feature = "blocking-progress")]
+    #[cfg(feature = "progress")]
     fn request_with_progress(
         &self,
         req: Request,

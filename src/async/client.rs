@@ -1,7 +1,7 @@
 #[cfg(any(feature = "async-ws", feature = "cookies"))]
 use std::borrow::Cow;
 use std::fmt::Debug;
-#[cfg(feature = "async-progress")]
+#[cfg(feature = "progress")]
 use std::future::Future;
 use std::sync::Arc;
 
@@ -74,7 +74,7 @@ impl AsyncClient {
     /// progress reported from arbitrary backend threads is delivered when the
     /// user polls the stream, so user progress handling executes in the
     /// user's task context.
-    #[cfg(feature = "async-progress")]
+    #[cfg(feature = "progress")]
     pub fn request_with_progress(
         &self,
         req: super::Request,

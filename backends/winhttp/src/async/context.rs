@@ -56,7 +56,7 @@ pub(crate) struct RequestContext {
     /// reporter stays alive for the whole transfer, including response body
     /// consumption. The WinHTTP callback thread only calls `report()` on it;
     /// user code is never executed by backend threads.
-    #[cfg(feature = "async-progress")]
+    #[cfg(feature = "progress")]
     progress: Mutex<Option<Arc<crate::progress::WinHttpProgressTracker>>>,
 }
 
@@ -71,13 +71,13 @@ impl RequestContext {
                 buffer: Default::default(),
                 buffer_range: 0..0,
             }),
-            #[cfg(feature = "async-progress")]
+            #[cfg(feature = "progress")]
             progress: Mutex::new(None),
         })
     }
 
     /// Attaches a progress tracker for `request_with_progress`.
-    #[cfg(feature = "async-progress")]
+    #[cfg(feature = "progress")]
     pub(crate) fn set_progress_tracker(
         &self,
         tracker: Arc<crate::progress::WinHttpProgressTracker>,
@@ -86,7 +86,7 @@ impl RequestContext {
     }
 
     /// Records uploaded bytes, if progress tracking is enabled.
-    #[cfg(feature = "async-progress")]
+    #[cfg(feature = "progress")]
     pub(crate) fn report_uploaded(&self, len: u64) {
         if let Some(tracker) = self.progress.lock().unwrap().as_ref() {
             tracker.add_uploaded(len);
@@ -94,7 +94,7 @@ impl RequestContext {
     }
 
     /// Records downloaded bytes, if progress tracking is enabled.
-    #[cfg(feature = "async-progress")]
+    #[cfg(feature = "progress")]
     pub(crate) fn report_downloaded(&self, len: u64) {
         if let Some(tracker) = self.progress.lock().unwrap().as_ref() {
             tracker.add_downloaded(len);
@@ -102,7 +102,7 @@ impl RequestContext {
     }
 
     /// Updates the expected download total, if progress tracking is enabled.
-    #[cfg(feature = "async-progress")]
+    #[cfg(feature = "progress")]
     pub(crate) fn set_progress_download_total(&self, total: Option<u64>) {
         if let Some(tracker) = self.progress.lock().unwrap().as_ref() {
             tracker.set_download_total(total);

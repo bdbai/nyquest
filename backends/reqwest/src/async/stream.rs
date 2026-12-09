@@ -37,7 +37,7 @@ pub(super) struct AsyncStreamBody {
     open_state: Option<Arc<ChannelOpenState>>,
     chan: mpsc::Receiver<io::Result<bytes::BytesMut>>,
     remaining_size: Option<u64>,
-    #[cfg(feature = "async-progress")]
+    #[cfg(feature = "progress")]
     progress: Option<Arc<crate::progress::ProgressTracker>>,
 }
 
@@ -84,7 +84,7 @@ impl StreamTask {
 }
 
 impl StreamTaskCollection {
-    #[cfg(not(feature = "async-progress"))]
+    #[cfg(not(feature = "progress"))]
     pub fn add_stream(&mut self, stream: BoxedStream) -> AsyncStreamBody {
         let size = match &stream {
             BoxedStream::Sized { content_length, .. } => Some(*content_length),
@@ -105,7 +105,7 @@ impl StreamTaskCollection {
         }
     }
 
-    #[cfg(feature = "async-progress")]
+    #[cfg(feature = "progress")]
     pub fn add_stream_with_progress(
         &mut self,
         stream: BoxedStream,
@@ -155,7 +155,7 @@ impl http_body::Body for AsyncStreamBody {
             if let Some(remaining_size) = &mut this.remaining_size {
                 *remaining_size = remaining_size.saturating_sub(res.len() as u64);
             }
-            #[cfg(feature = "async-progress")]
+            #[cfg(feature = "progress")]
             if let Some(progress) = &this.progress {
                 progress.add_uploaded(res.len() as u64);
             }

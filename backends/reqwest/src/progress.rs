@@ -114,7 +114,7 @@ impl http_body::Body for TrackingBytesBody {
 }
 
 /// Computes the expected upload total for a request body, if known.
-#[cfg(all(feature = "async", feature = "async-progress"))]
+#[cfg(all(feature = "async", feature = "progress"))]
 pub fn upload_total_for_async_body(body: &Option<nyquest_interface::r#async::Body>) -> Option<u64> {
     match body {
         None => None,
@@ -153,7 +153,7 @@ pub fn upload_total_for_async_body(body: &Option<nyquest_interface::r#async::Bod
 }
 
 /// Computes the expected upload total for a blocking request body, if known.
-#[cfg(all(feature = "blocking", feature = "blocking-progress"))]
+#[cfg(all(feature = "blocking", feature = "progress"))]
 pub fn upload_total_for_blocking_body(
     body: &Option<nyquest_interface::blocking::Body>,
 ) -> Option<u64> {

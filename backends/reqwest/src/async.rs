@@ -40,7 +40,7 @@ impl AsyncClient for ReqwestAsyncClient {
     }
 
     async fn request(&self, req: Request) -> NyquestResult<Self::Response> {
-        #[cfg(feature = "async-progress")]
+        #[cfg(feature = "progress")]
         {
             struct Noop;
             impl nyquest_interface::ProgressReporter for Noop {
@@ -48,7 +48,7 @@ impl AsyncClient for ReqwestAsyncClient {
             }
             self.request_with_progress(req, Arc::new(Noop)).await
         }
-        #[cfg(not(feature = "async-progress"))]
+        #[cfg(not(feature = "progress"))]
         {
             #[cfg(feature = "async-stream")]
             let mut stream_task_collection = stream::StreamTaskCollection::default();
@@ -99,7 +99,7 @@ impl AsyncClient for ReqwestAsyncClient {
         }
     }
 
-    #[cfg(feature = "async-progress")]
+    #[cfg(feature = "progress")]
     async fn request_with_progress(
         &self,
         req: Request,
@@ -217,7 +217,7 @@ pub struct ReqwestAsyncResponse {
 }
 
 impl ReqwestAsyncResponse {
-    #[cfg(not(feature = "async-progress"))]
+    #[cfg(not(feature = "progress"))]
     async fn new(
         response: reqwest::Response,
         max_response_buffer_size: Option<u64>,
@@ -229,7 +229,7 @@ impl ReqwestAsyncResponse {
         })
     }
 
-    #[cfg(feature = "async-progress")]
+    #[cfg(feature = "progress")]
     async fn new_with_progress(
         response: reqwest::Response,
         max_response_buffer_size: Option<u64>,
