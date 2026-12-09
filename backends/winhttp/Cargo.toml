@@ -33,6 +33,7 @@ multipart = ["nyquest-interface/multipart", "dep:getrandom"]
 cookies = ["nyquest-interface/cookies"]
 charset = ["dep:iconv-native"]
 charset-defaults = ["charset", "iconv-native/default"]
+progress = ["nyquest-interface/progress"]
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [

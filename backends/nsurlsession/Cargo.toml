@@ -35,6 +35,7 @@ cookies = [
     "objc2-foundation/NSHTTPCookie",
     "objc2-foundation/NSHTTPCookieStorage",
 ]
+progress = ["nyquest-interface/progress"]
 
 [dependencies]
 nyquest-interface = { version = "0.5.0", path = "../../nyquest-interface", default-features = false }

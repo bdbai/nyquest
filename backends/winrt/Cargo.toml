@@ -31,6 +31,7 @@ blocking-stream = ["blocking", "nyquest-interface/blocking-stream"]
 blocking-ws = ["blocking", "nyquest-interface/blocking-ws", "windows/Networking_Sockets"]
 multipart = ["nyquest-interface/multipart"]
 cookies = ["nyquest-interface/cookies"]
+progress = ["nyquest-interface/progress"]
 
 [target.'cfg(windows)'.dependencies]
 windows-core = { version = "0.62", default-features = false }

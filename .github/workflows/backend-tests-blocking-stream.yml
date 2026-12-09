@@ -1,4 +1,4 @@
-name: Test backends (blocking)
+name: Test backends (blocking stream)
 
 on:
   push:
@@ -45,7 +45,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Test nsurlsession
         run: cargo test -p nyquest-backend-tests --verbose --features blocking-stream,blocking-ws,nsurlsession,multipart,cookies,idn
-  
+
   test-blocking-stream-reqwest:
     runs-on: ubuntu-latest
 

@@ -64,6 +64,12 @@ cookies = [
     "nyquest-backend-winrt/cookies",
     "nyquest-backend-nsurlsession/cookies",
 ]
+progress = [
+    "nyquest/progress",
+    "nyquest-backend-curl/progress",
+    "nyquest-backend-winrt/progress",
+    "nyquest-backend-nsurlsession/progress",
+]
 auto-register = ["dep:ctor"]
 
 [dependencies]

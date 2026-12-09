@@ -32,6 +32,7 @@ async-ws = [
 blocking = ["nyquest-interface/blocking"]
 blocking-stream = ["blocking", "nyquest-interface/blocking-stream"]
 blocking-ws = ["blocking", "nyquest-interface/blocking-ws", "dep:tokio-tungstenite"]
+progress = ["nyquest-interface/progress"]
 multipart = ["nyquest-interface/multipart", "reqwest/multipart"]
 charset = ["dep:encoding_rs", "dep:mime"]
 cookies = [

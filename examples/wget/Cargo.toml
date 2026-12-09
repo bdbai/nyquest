@@ -1,0 +1,9 @@
+[package]
+name = "wget"
+description = "Download a file from a URL with a progress bar"
+edition.workspace = true
+
+[dependencies]
+nyquest = { path = "../..", features = ["blocking", "blocking-stream", "progress"] }
+nyquest-preset = { path = "../../presets/default", features = ["blocking", "blocking-stream", "progress"] }
+indicatif = { version = "0.18", default-features = false }

@@ -80,6 +80,14 @@ cookies = [
     "nyquest-backend-nsurlsession?/cookies",
     "nyquest-backend-reqwest?/cookies",
 ]
+progress = [
+    "nyquest/progress",
+    "nyquest-backend-winrt?/progress",
+    "nyquest-backend-winhttp?/progress",
+    "nyquest-backend-curl?/progress",
+    "nyquest-backend-nsurlsession?/progress",
+    "nyquest-backend-reqwest?/progress",
+]
 # IDNA cookie domain matching test (`test_idna_cookie_domain_matching`).
 # Enabled separately from `cookies` because the libcurl backend relies on the
 # platform libcurl's IDN support, which varies by build (the Ubuntu CI build

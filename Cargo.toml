@@ -50,11 +50,11 @@ rust-version.workspace = true
 exclude.workspace = true
 
 [package.metadata.docs.rs]
-features = ["async-stream", "blocking-stream", "multipart", "json", "async-ws", "blocking-ws", "cookies"]
+features = ["async-stream", "blocking-stream", "multipart", "json", "async-ws", "blocking-ws", "cookies", "progress"]
 rustdoc-args = ["--cfg", "docsrs"]
 
 [features]
-async = ["nyquest-interface/async"]
+async = ["nyquest-interface/async", "dep:futures-core"]
 async-stream = ["async", "nyquest-interface/async-stream"]
 async-ws = ["async", "nyquest-interface/async-ws"]
 blocking = ["nyquest-interface/blocking"]
@@ -63,10 +63,12 @@ blocking-ws = ["blocking", "nyquest-interface/blocking-ws"]
 cookies = ["nyquest-interface/cookies"]
 multipart = ["nyquest-interface/multipart"]
 json = ["dep:serde", "dep:serde_json"]
+progress = ["nyquest-interface/progress"]
 
 [dependencies]
 nyquest-interface = { version = "0.5.0", path = "nyquest-interface", default-features = false }
 thiserror.workspace = true
+futures-core = { workspace = true, optional = true }
 
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }

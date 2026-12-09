@@ -19,8 +19,17 @@ cfg_if::cfg_if! {
         mod cookies;
         mod error;
         mod ibuffer;
+        #[cfg(feature = "progress")]
+        mod progress;
         mod request;
         mod response;
+        // Needed when `progress` is off to enforce `max_response_buffer_size`
+        // on the enabled request paths. With `progress` on, each side reports
+        // through its own progress sink instead.
+        #[cfg(all(
+            not(feature = "progress"),
+            any(feature = "async", feature = "blocking")
+        ))]
         mod response_size_limiter;
         mod string_pair;
         mod timer;
