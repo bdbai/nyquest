@@ -57,7 +57,8 @@ fn parse_ns(s: &str) -> NyquestResult<objc2::rc::Retained<NSURL>> {
 }
 
 pub(crate) fn parse_url(s: &str) -> NyquestResult<ParsedUrl> {
-    to_parsed(&parse_ns(s)?)
+    let url = parse_ns(s)?;
+    to_parsed(&url)
 }
 
 pub(crate) fn join_url(base_href: &str, relative: &str) -> NyquestResult<ParsedUrl> {

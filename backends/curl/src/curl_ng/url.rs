@@ -22,6 +22,23 @@ const CURLU_NO_DEFAULT_PORT: u32 = 1 << 1;
 #[cfg(feature = "url")]
 const CURLU_PUNYCODE_URL: u32 = 1 << 12;
 
+/// `CURLUcode`, the error code type of the libcurl URL API
+/// (`curl_url_set` / `curl_url_get`, see `curl/urlapi.h`).
+///
+/// `curl-sys 0.4` does not bind `CURLUcode`, so we define it here. Like all
+/// libcurl API error enums it is a C `enum`, i.e. `c_int` on every platform.
+/// This deliberately does *not* reuse `curl_sys::CURLcode` (the *easy* API
+/// error code): that alias is platform-dependent (`c_uint` on non-MSVC,
+/// `c_int` on MSVC), which is what made `code != curl_sys::CURLE_OK` fail
+/// to compile on Linux/macOS while passing on Windows.
+pub(crate) type CURLUcode = c_int;
+
+// Error codes for the URL API that this module uses, from `curl/urlapi.h`
+// (the full `CURLUcode` enum; `curl-sys` does not bind it).
+#[cfg(feature = "url")]
+pub(crate) const CURLUE_OK: CURLUcode = 0;
+pub(crate) const CURLUE_MALFORMED_INPUT: CURLUcode = 3;
+
 #[repr(C)]
 struct CurlUrlHandle {
     _private: [u8; 0],
@@ -36,13 +53,13 @@ extern "C" {
         part: c_int,
         content: *const c_char,
         flags: u32,
-    ) -> c_int;
+    ) -> CURLUcode;
     fn curl_url_get(
         handle: *const CurlUrlHandle,
         part: c_int,
         content: *mut *mut c_char,
         flags: u32,
-    ) -> c_int;
+    ) -> CURLUcode;
 }
 
 /// A `CURLU` handle in libcurl, for parsing URLs.
@@ -170,7 +187,7 @@ impl CurlUrl {
     ) -> Result<Option<String>, CurlCodeContext> {
         let mut value = null_mut();
         let code = unsafe { curl_url_get(self.0.as_ptr(), part, &mut value, 0) };
-        if code != curl_sys::CURLE_OK {
+        if code != CURLUE_OK {
             return Ok(None);
         }
         if value.is_null() {
@@ -220,7 +237,10 @@ impl CurlUrl {
         unsafe { curl_url_get(self.0.as_ptr(), part, &mut value, flags) }
             .with_easy_context(context)?;
         if value.is_null() {
-            return Err(curl_sys::CURLE_BAD_FUNCTION_ARGUMENT
+            // `curl_url_get` reported success but returned no string; fabricate
+            // a URL-API error rather than an easy-API one (`CURLE_*` lives in
+            // a different enum).
+            return Err(CURLUE_MALFORMED_INPUT
                 .with_easy_context(context)
                 .unwrap_err());
         }
