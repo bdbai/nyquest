@@ -1,0 +1,46 @@
+#![cfg(feature = "url")]
+
+use nyquest_interface::url::{AnyUrlBackend, ParsedUrl};
+
+struct EchoBackend;
+impl AnyUrlBackend for EchoBackend {
+    fn parse_url(&self, s: &str) -> nyquest_interface::Result<ParsedUrl> {
+        Ok(ParsedUrl {
+            href: s.to_string(),
+            scheme: "echo".to_string(),
+            username: None,
+            password: None,
+            host: "echo.invalid".to_string(),
+            port: None,
+            path: "/".to_string(),
+            query: None,
+            fragment: None,
+        })
+    }
+    fn join_url(&self, base_href: &str, relative: &str) -> nyquest_interface::Result<ParsedUrl> {
+        self.parse_url(&format!("{base_href}{relative}"))
+    }
+    fn escape_component(&self, s: &str) -> String {
+        format!("E{s}")
+    }
+    fn unescape_component(&self, _s: &str) -> nyquest_interface::Result<String> {
+        Ok("U".to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_with_custom_backend() {
+        let backend = EchoBackend;
+        let url = nyquest::Url::parse_with(&backend, "echo://x").unwrap();
+        assert_eq!(url.scheme(), "echo");
+        assert_eq!(url.host(), "echo.invalid");
+        let joined = url.join_with(&backend, "/y").unwrap();
+        assert_eq!(joined.as_str(), "echo://x/y");
+        assert_eq!(nyquest::Url::escape_with(&backend, "a"), "Ea");
+        assert_eq!(nyquest::Url::unescape_with(&backend, "a").unwrap(), "U");
+    }
+}

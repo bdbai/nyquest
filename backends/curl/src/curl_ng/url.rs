@@ -3,18 +3,24 @@ use std::ptr::{null_mut, NonNull};
 
 use crate::curl_ng::{CurlCodeContext, WithCurlCodeContext};
 
-const CURLUPART_URL: c_int = 0;
-#[cfg(feature = "cookies")]
-const CURLUPART_SCHEME: c_int = 1;
-#[cfg(feature = "cookies")]
-const CURLUPART_HOST: c_int = 5;
-#[cfg(feature = "cookies")]
-const CURLUPART_PATH: c_int = 7;
+pub(crate) const CURLUPART_URL: c_int = 0;
+pub(crate) const CURLUPART_SCHEME: c_int = 1;
+pub(crate) const CURLUPART_USER: c_int = 2;
+pub(crate) const CURLUPART_PASSWORD: c_int = 3;
+pub(crate) const CURLUPART_HOST: c_int = 5;
+pub(crate) const CURLUPART_PORT: c_int = 6;
+pub(crate) const CURLUPART_PATH: c_int = 7;
+pub(crate) const CURLUPART_QUERY: c_int = 8;
+pub(crate) const CURLUPART_FRAGMENT: c_int = 9;
 #[cfg(feature = "cookies")]
 const CURLU_DEFAULT_SCHEME: u32 = 1 << 2;
 const CURLU_NON_SUPPORT_SCHEME: u32 = 1 << 3;
 #[cfg(feature = "cookies")]
 const CURLU_PUNYCODE: u32 = 1 << 12;
+#[cfg(feature = "url")]
+const CURLU_NO_DEFAULT_PORT: u32 = 1 << 1;
+#[cfg(feature = "url")]
+const CURLU_PUNYCODE_URL: u32 = 1 << 12;
 
 #[repr(C)]
 struct CurlUrlHandle {
@@ -50,8 +56,7 @@ unsafe impl Sync for CurlUrl {}
 
 impl Clone for CurlUrl {
     fn clone(&self) -> Self {
-        self.try_clone()
-            .expect("failed to duplicate a libcurl URL handle")
+        self.duplicate()
     }
 }
 
@@ -92,13 +97,9 @@ impl CurlUrl {
         Self::parse_with_flags(url, CURLU_NON_SUPPORT_SCHEME)
     }
 
-    fn try_clone(&self) -> Result<Self, CurlCodeContext> {
+    fn duplicate(&self) -> Self {
         let handle = unsafe { curl_url_dup(self.0.as_ptr()) };
-        NonNull::new(handle).map(Self).ok_or_else(|| {
-            curl_sys::CURLE_OUT_OF_MEMORY
-                .with_easy_context("curl_url_dup")
-                .unwrap_err()
-        })
+        Self(NonNull::new(handle).expect("failed to duplicate a libcurl URL handle"))
     }
 
     /// Resolves `relative` against `self` following RFC 3986, returning the
@@ -107,7 +108,7 @@ impl CurlUrl {
     /// When `relative` is absolute, it replaces the base (per `curl_url_set`
     /// semantics for `CURLUPART_URL` on a populated handle).
     pub fn resolve(&self, relative: &CStr) -> Result<String, CurlCodeContext> {
-        let mut duped = self.try_clone()?;
+        let mut duped = self.duplicate();
         duped.set_relative(relative)?;
         duped.get_url()
     }
@@ -137,6 +138,72 @@ impl CurlUrl {
     /// Returns the full URL held by the handle.
     pub fn get_url(&self) -> Result<String, CurlCodeContext> {
         self.get(CURLUPART_URL, "curl_url_get CURLUPART_URL")
+    }
+
+    /// Returns the full URL without the default port, punycode-encoded when possible.
+    #[cfg(feature = "url")]
+    pub fn get_url_normalized(&self) -> Result<String, CurlCodeContext> {
+        match self.get_with_flags(
+            CURLUPART_URL,
+            CURLU_NO_DEFAULT_PORT | CURLU_PUNYCODE_URL,
+            "curl_url_get CURLUPART_URL",
+        ) {
+            Ok(url) => Ok(url),
+            Err(_) => {
+                // Fall back when the libcurl build lacks IDN support: the
+                // PUNYCODE bit makes get fail for IDN hosts on such builds.
+                self.get_with_flags(
+                    CURLUPART_URL,
+                    CURLU_NO_DEFAULT_PORT,
+                    "curl_url_get CURLUPART_URL",
+                )
+            }
+        }
+    }
+
+    /// Returns an optional part, mapping missing parts to `None`.
+    #[cfg(feature = "url")]
+    pub fn get_optional(
+        &self,
+        part: c_int,
+        context: &'static str,
+    ) -> Result<Option<String>, CurlCodeContext> {
+        let mut value = null_mut();
+        let code = unsafe { curl_url_get(self.0.as_ptr(), part, &mut value, 0) };
+        if code != curl_sys::CURLE_OK {
+            return Ok(None);
+        }
+        if value.is_null() {
+            return Ok(None);
+        }
+        struct CurlString(*mut c_char);
+        impl Drop for CurlString {
+            fn drop(&mut self) {
+                unsafe { curl_sys::curl_free(self.0 as _) };
+            }
+        }
+        let value = CurlString(value);
+        let value = unsafe { CStr::from_ptr(value.0) };
+        let s = value.to_string_lossy().into_owned();
+        if s.is_empty() {
+            return Ok(None);
+        }
+        // Silence unused-context warning in release; context is for debugging.
+        let _ = context;
+        Ok(Some(s))
+    }
+
+    /// Returns the host, punycode-encoded when possible.
+    #[cfg(feature = "url")]
+    pub fn host_puny(&self) -> Result<String, CurlCodeContext> {
+        match self.get_with_flags(
+            CURLUPART_HOST,
+            CURLU_PUNYCODE_URL,
+            "curl_url_get CURLUPART_HOST",
+        ) {
+            Ok(host) => Ok(host),
+            Err(_) => self.get(CURLUPART_HOST, "curl_url_get CURLUPART_HOST"),
+        }
     }
 
     fn get(&self, part: c_int, context: &'static str) -> Result<String, CurlCodeContext> {
@@ -169,9 +236,29 @@ impl CurlUrl {
     }
 
     /// Returns the scheme of the URL, e.g. `https`.
-    #[cfg(feature = "cookies")]
+    ///
+    /// Always available: request routing (`is_secure_url`) and WebSocket
+    /// scheme mapping also go through `CURLU` instead of string prefix checks.
     pub fn scheme(&self) -> Result<String, CurlCodeContext> {
         self.get(CURLUPART_SCHEME, "curl_url_get CURLUPART_SCHEME")
+    }
+
+    /// Sets the scheme of the URL (e.g. `ws`), keeping the rest untouched.
+    ///
+    /// `CURLU_NON_SUPPORT_SCHEME` is set so `ws`/`wss` (which libcurl has no
+    /// protocol support for) are accepted, mirroring `parse_base`.
+    #[cfg(any(feature = "async-ws", feature = "blocking-ws"))]
+    pub fn set_scheme(&mut self, scheme: &CStr) -> Result<(), CurlCodeContext> {
+        unsafe {
+            curl_url_set(
+                self.0.as_ptr(),
+                CURLUPART_SCHEME,
+                scheme.as_ptr(),
+                CURLU_NON_SUPPORT_SCHEME,
+            )
+        }
+        .with_easy_context("curl_url_set CURLUPART_SCHEME")?;
+        Ok(())
     }
 
     /// Returns the host of the URL, without port.

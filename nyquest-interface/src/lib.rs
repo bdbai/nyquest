@@ -20,6 +20,7 @@
 //! - `multipart`: Enable multipart form support
 //! - `cookies`: Enable cookie management support
 //! - `progress`: Enable HTTP upload and download progress tracking
+//! - `url`: Enable platform-backed URL parsing and manipulation
 //!
 //! [`nyquest`]: https://docs.rs/nyquest
 
@@ -44,6 +45,9 @@ mod progress;
 #[doc(hidden)] // For nyquest facade only
 pub mod register;
 mod request;
+#[cfg(feature = "url")]
+#[cfg_attr(docsrs, doc(cfg(feature = "url")))]
+pub mod url;
 #[cfg(any(feature = "async-ws", feature = "blocking-ws"))]
 #[cfg_attr(docsrs, doc(cfg(any(feature = "async-ws", feature = "blocking-ws"))))]
 pub mod websocket;

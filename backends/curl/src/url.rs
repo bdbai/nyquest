@@ -14,6 +14,53 @@ pub(crate) fn join_url(base: Option<&CurlUrl>, relative: &str) -> Result<String,
     CurlUrl::join(base, &relative_cstr).map_err(|_| NyquestError::InvalidUrl)
 }
 
+/// Returns `true` when `url` uses an HTTPS-equivalent scheme (`https`/`wss`,
+/// ASCII case-insensitive). Used for proxy tunneling decisions.
+///
+/// The scheme is obtained from `CURLU` (`curl_url_get CURLUPART_SCHEME`),
+/// not from string prefix checks, so parsing rules match the backend.
+pub(crate) fn is_secure_url(url: &str) -> bool {
+    let Ok(cstr) = CString::new(url) else {
+        return false;
+    };
+    let Ok(handle) = CurlUrl::parse_request(&cstr) else {
+        return false;
+    };
+    let Ok(scheme) = handle.scheme() else {
+        return false;
+    };
+    scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("wss")
+}
+
+/// Maps an `http(s)` URL to its `ws(s)` counterpart for WebSocket handshakes.
+///
+/// Backed by `CURLU`: the URL is parsed, the scheme is swapped with
+/// `curl_url_set CURLUPART_SCHEME`, and the result is read back with
+/// `curl_url_get CURLUPART_URL`. Returns `Err(InvalidUrl)` for non-HTTP
+/// schemes so callers don't hand-roll `replacen`/`starts_with` checks.
+#[cfg(any(feature = "async-ws", feature = "blocking-ws"))]
+pub(crate) fn map_http_to_ws(url: &str) -> Result<String, NyquestError> {
+    use std::ffi::CString as SchemeCString;
+
+    let cstr = CString::new(url).map_err(|_| NyquestError::InvalidUrl)?;
+    let mut handle = CurlUrl::parse_request(&cstr).map_err(|_| NyquestError::InvalidUrl)?;
+    let scheme = handle.scheme().map_err(|_| NyquestError::InvalidUrl)?;
+    let target = if scheme.eq_ignore_ascii_case("http") {
+        "ws"
+    } else if scheme.eq_ignore_ascii_case("https") {
+        "wss"
+    } else if scheme.eq_ignore_ascii_case("ws") || scheme.eq_ignore_ascii_case("wss") {
+        return handle.get_url().map_err(|_| NyquestError::InvalidUrl);
+    } else {
+        return Err(NyquestError::InvalidUrl);
+    };
+    let target_cstr = SchemeCString::new(target).map_err(|_| NyquestError::InvalidUrl)?;
+    handle
+        .set_scheme(&target_cstr)
+        .map_err(|_| NyquestError::InvalidUrl)?;
+    handle.get_url().map_err(|_| NyquestError::InvalidUrl)
+}
+
 pub(crate) fn form_url_encode<'s>(
     easy: *mut curl_sys::CURL,
     input: impl Into<Cow<'s, str>>,

@@ -1,0 +1,115 @@
+//! `url` feature support for the NSURLSession backend, backed by `NSURL`.
+
+use nyquest_interface::url::{normalize_port, ParsedUrl};
+use nyquest_interface::{Error as NyquestError, Result as NyquestResult};
+use objc2_foundation::{NSCharacterSet, NSMutableCharacterSet, NSString, NSURL};
+
+fn ns_to_string(s: &objc2_foundation::NSString) -> String {
+    s.to_string()
+}
+
+fn opt_ns(s: Option<objc2::rc::Retained<NSString>>) -> Option<String> {
+    s.map(|v| ns_to_string(&v)).filter(|s| !s.is_empty())
+}
+
+fn to_parsed(url: &NSURL) -> NyquestResult<ParsedUrl> {
+    let href = url
+        .absoluteString()
+        .map(|s| ns_to_string(&s))
+        .filter(|s| !s.is_empty())
+        .ok_or(NyquestError::InvalidUrl)?;
+    let scheme = url
+        .scheme()
+        .map(|s| ns_to_string(&s).to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .ok_or(NyquestError::InvalidUrl)?;
+    let host = url
+        .host()
+        .map(|s| ns_to_string(&s))
+        .filter(|s| !s.is_empty())
+        .ok_or(NyquestError::InvalidUrl)?;
+    let port: Option<u16> = url
+        .port()
+        .map(|n| n.unsignedShortValue())
+        .filter(|&p| p != 0);
+    let port = normalize_port(&scheme, port);
+    let path = url.path().map(|s| ns_to_string(&s)).unwrap_or_default();
+    let path = if path.is_empty() { String::new() } else { path };
+    let query = opt_ns(url.query());
+    let fragment = opt_ns(url.fragment());
+    let username = opt_ns(url.user());
+    let password = opt_ns(url.password());
+    Ok(ParsedUrl {
+        href,
+        scheme,
+        username,
+        password,
+        host,
+        port,
+        path,
+        query,
+        fragment,
+    })
+}
+
+fn parse_ns(s: &str) -> NyquestResult<objc2::rc::Retained<NSURL>> {
+    NSURL::URLWithString(&NSString::from_str(s)).ok_or(NyquestError::InvalidUrl)
+}
+
+pub(crate) fn parse_url(s: &str) -> NyquestResult<ParsedUrl> {
+    to_parsed(&parse_ns(s)?)
+}
+
+pub(crate) fn join_url(base_href: &str, relative: &str) -> NyquestResult<ParsedUrl> {
+    let base = parse_ns(base_href)?;
+    let joined =
+        NSURL::URLWithString_relativeToURL(&NSString::from_str(relative), Some(base.as_ref()))
+            .ok_or(NyquestError::InvalidUrl)?;
+    // `absoluteURL` normalizes against the base; fall back to the joined URL.
+    let absolute = joined.absoluteURL().unwrap_or(joined);
+    to_parsed(&absolute)
+}
+
+fn unreserved_set() -> objc2::rc::Retained<NSCharacterSet> {
+    let set = NSMutableCharacterSet::alphanumericCharacterSet();
+    set.addCharactersInString(&NSString::from_str("-._~"));
+    set.downcast().unwrap()
+}
+
+pub(crate) fn escape_component(s: &str) -> String {
+    if s.is_empty() {
+        return String::new();
+    }
+    NSString::from_str(s)
+        .stringByAddingPercentEncodingWithAllowedCharacters(&unreserved_set())
+        .map(|v| ns_to_string(&v))
+        .unwrap_or_default()
+}
+
+pub(crate) fn unescape_component(s: &str) -> NyquestResult<String> {
+    if s.is_empty() {
+        return Ok(String::new());
+    }
+    NSString::from_str(s)
+        .stringByRemovingPercentEncoding()
+        .map(|v| ns_to_string(&v))
+        .ok_or(NyquestError::InvalidUrl)
+}
+
+impl nyquest_interface::url::AnyUrlBackend for crate::NSUrlSessionBackend {
+    fn parse_url(&self, s: &str) -> NyquestResult<ParsedUrl> {
+        parse_url(s)
+    }
+
+    fn join_url(&self, base_href: &str, relative: &str) -> NyquestResult<ParsedUrl> {
+        join_url(base_href, relative)
+    }
+
+    fn escape_component(&self, s: &str) -> String {
+        escape_component(s)
+    }
+
+    fn unescape_component(&self, s: &str) -> NyquestResult<String> {
+        unescape_component(s)
+    }
+}

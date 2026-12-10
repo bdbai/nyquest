@@ -125,6 +125,7 @@
 //!   APIs always return an [`std::io::ErrorKind::Unsupported`] I/O error. Automatic session
 //!   cookies still work there, controlled by [`ClientBuilder::no_cookies`].
 //! - `progress`: Enable HTTP upload and download progress tracking.
+//! - `url`: Enable platform-backed URL parsing and manipulation via `Url`.
 //!
 //! [^1]: Subject to the backend's capability.
 //!
@@ -140,6 +141,8 @@ mod body;
 mod cookies;
 mod error;
 mod request;
+#[cfg(feature = "url")]
+mod url;
 #[cfg(any(feature = "async-ws", feature = "blocking-ws"))]
 mod websocket;
 
@@ -178,6 +181,9 @@ pub use r#async::client::AsyncClient;
 pub use r#async::progress::ProgressStream;
 pub use request::{Method, Request};
 pub use status::StatusCode;
+#[cfg(feature = "url")]
+#[cfg_attr(docsrs, doc(cfg(feature = "url")))]
+pub use url::Url;
 #[cfg(any(feature = "async-ws", feature = "blocking-ws"))]
 #[cfg_attr(docsrs, doc(cfg(any(feature = "async-ws", feature = "blocking-ws"))))]
 pub use websocket::{WebSocketError, WebSocketInfo, WebSocketMessage, WebSocketResult};

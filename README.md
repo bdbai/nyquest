@@ -78,12 +78,12 @@ The following items are planned in MVP:
 - [x] Presets
 - [x] Documentation
 - [x] Progress tracking
+- [x] URL manipulation utilities
 
 Future work may include:
 
 - [ ] Backend: WASM fetch
 - [ ] Direct file upload/download support
-- [ ] URL manipulation utilities
 - [ ] Middleware infrastructure
 - [ ] Telemetry
 - [ ] Backend: Plugin FFI via libloading

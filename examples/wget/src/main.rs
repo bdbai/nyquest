@@ -115,7 +115,7 @@ fn download(
     let mut body = res.into_read();
     if to_file {
         // Truncate any existing file, like `curl -O` does.
-        let mut file = File::create(file_name)?;
+        let mut file = File::create(&file_name)?;
         // Reserve disk space up front when the response size is known.
         if let Some(total) = content_length {
             file.set_len(total)?;
@@ -134,25 +134,23 @@ fn download(
 }
 
 /// Guess the file name from the `Content-Disposition` header, falling back to
-/// the last URL path component before any `#` fragment.
-fn guess_file_name<'a>(url: &'a str, content_disposition: &'a [String]) -> &'a str {
+/// the last component of the URL path (`index.html` if none).
+fn guess_file_name(url: &str, content_disposition: &[String]) -> String {
     if let Some(name) = content_disposition
         .iter()
         .filter_map(|h| file_name_from_content_disposition(h))
         .next()
     {
-        return name;
+        return name.to_owned();
     }
-    // TODO: use URL manipulation helpers from the backend when available
-    // instead of hand-rolling parsing here.
-    let before_fragment = url.split('#').next().unwrap_or(url);
-    let before_query = before_fragment.split('?').next().unwrap_or(before_fragment);
-    let name = before_query.rsplit('/').next().unwrap_or("");
-    if name.is_empty() {
-        "index.html"
-    } else {
-        name
+    // Platform-backed parsing handles percent-decoding normalization,
+    // trailing slashes, and query/fragment stripping.
+    if let Ok(parsed) = nyquest::Url::parse(url) {
+        if let Some(name) = parsed.path().rsplit('/').next().filter(|s| !s.is_empty()) {
+            return name.to_owned();
+        }
     }
+    "index.html".to_owned()
 }
 
 fn file_name_from_content_disposition(header: &str) -> Option<&str> {
@@ -173,6 +171,7 @@ mod tests {
 
     #[test]
     fn guess_file_name_cases() {
+        nyquest_preset::register();
         assert_eq!(
             guess_file_name("https://example.com/files/a.zip", &[]),
             "a.zip"

@@ -22,6 +22,8 @@ mod progress;
 mod request;
 mod state;
 mod url;
+#[cfg(feature = "url")]
+mod url_backend;
 #[cfg(any(feature = "async-ws", feature = "blocking-ws"))]
 mod websocket;
 

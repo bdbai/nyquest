@@ -38,12 +38,26 @@ mod __priv {
         }
     }
 
+    cfg_if! {
+        if #[cfg(feature = "url")] {
+            /// Trait for backends that may implement URL handling.
+            ///
+            /// Automatically implemented for any type that implements `AnyUrlBackend`.
+            pub trait MaybeUrl: crate::url::AnyUrlBackend {}
+            impl<B: crate::url::AnyUrlBackend> MaybeUrl for B {}
+        } else {
+            /// Trait for backends when URL handling is not required.
+            pub trait MaybeUrl {}
+            impl<B> MaybeUrl for B {}
+        }
+    }
+
     /// Trait for backends that can be registered with nyquest.
     ///
-    /// Automatically implemented for types that satisfy the `MaybeAsync`
-    /// and `MaybeBlocking` constraints.
-    pub trait RegisterBackend: MaybeAsync + MaybeBlocking {}
-    impl<B: MaybeAsync + MaybeBlocking> RegisterBackend for B {}
+    /// Automatically implemented for types that satisfy the `MaybeAsync`,
+    /// `MaybeBlocking` and `MaybeUrl` constraints.
+    pub trait RegisterBackend: MaybeAsync + MaybeBlocking + MaybeUrl {}
+    impl<B: MaybeAsync + MaybeBlocking + MaybeUrl> RegisterBackend for B {}
 }
 
 use std::sync::OnceLock;

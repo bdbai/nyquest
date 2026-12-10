@@ -518,7 +518,8 @@ impl Stream for AsyncReceiver {
                             let buffer: &[MaybeUninit<u8>; WEBSOCKET_RECV_BUFFER_SIZE] =
                                 (**recv.buffer.as_ref().unwrap()).as_ref();
                             // SAFETY: read_len bytes were initialized by WinHTTP.
-                            let read_buf = unsafe { buffer[..read_len].assume_init_ref() };
+                            let read_buf =
+                                unsafe { &*(&buffer[..read_len] as *const _ as *const [u8]) };
                             this.message.extend_from_slice(read_buf);
                             match buffer_type {
                                 WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE => {

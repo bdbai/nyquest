@@ -19,6 +19,8 @@ use tokio::sync::OnceCell;
 mod fixtures;
 mod hyper_fixture_collection;
 mod request_ext;
+#[cfg(feature = "url")]
+mod url;
 #[cfg(any(feature = "async-ws", feature = "blocking-ws"))]
 mod websocket;
 

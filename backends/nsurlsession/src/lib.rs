@@ -28,6 +28,8 @@ cfg_if::cfg_if! {
         mod response;
         mod retained_ext;
         mod stream;
+        #[cfg(feature = "url")]
+        mod url_backend;
         #[cfg(any(feature = "async-ws", feature = "blocking-ws"))]
         mod websocket;
     }

@@ -51,6 +51,8 @@ mod cookie_util;
 mod customizer;
 mod error;
 mod request;
+#[cfg(feature = "url")]
+mod url_backend;
 
 pub use crate::backend::ReqwestBackend;
 #[doc(no_inline)]

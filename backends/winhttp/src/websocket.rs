@@ -4,7 +4,7 @@ use nyquest_interface::websocket::{WebSocketError, WebSocketMessage, WebSocketRe
 use windows_sys::Win32::Networking::WinHttp::*;
 
 use crate::error::WinHttpError;
-use crate::url::concat_url;
+use crate::url::{concat_url, map_ws_to_http, url_scheme};
 
 pub(crate) const WEBSOCKET_RECV_BUFFER_SIZE: usize = 4 * 1024;
 
@@ -67,45 +67,19 @@ pub(crate) fn prepare_websocket_url(
     base_cwurl: Option<&[u16]>,
     uri: &str,
 ) -> WebSocketResult<Vec<u16>> {
-    if let Some((_, ws_url)) = uri
-        .split_at_checked(5)
-        .filter(|(p, _)| p.eq_ignore_ascii_case("ws://"))
-    {
-        let url = format!("http://{ws_url}");
-        Ok(url.encode_utf16().collect())
-    } else if let Some((_, wss_url)) = uri
-        .split_at_checked(6)
-        .filter(|(p, _)| p.eq_ignore_ascii_case("wss://"))
-    {
-        let url = format!("https://{wss_url}");
-        Ok(url.encode_utf16().collect())
-    } else {
-        let combined = concat_url(base_cwurl, uri).map_err(|_| WebSocketError::InvalidUrl)?;
-        let prefix: String = combined
-            .iter()
-            .take(6)
-            .map(|&c| char::from_u32(c as u32).unwrap_or('\0'))
-            .collect();
-        if prefix
-            .get(..5)
-            .is_some_and(|p| p.eq_ignore_ascii_case("ws://"))
-        {
-            Ok("http://"
-                .encode_utf16()
-                .chain(combined.into_iter().skip(5))
-                .collect())
-        } else if prefix
-            .get(..6)
-            .is_some_and(|p| p.eq_ignore_ascii_case("wss://"))
-        {
-            Ok("https://"
-                .encode_utf16()
-                .chain(combined.into_iter().skip(6))
-                .collect())
-        } else {
-            Ok(combined)
-        }
+    if let Some(http_url) = map_ws_to_http(uri) {
+        return Ok(http_url.encode_utf16().collect());
     }
+    let combined = concat_url(base_cwurl, uri).map_err(|_| WebSocketError::InvalidUrl)?;
+    let combined_str = String::from_utf16_lossy(&combined);
+    if let Some(http_url) = map_ws_to_http(&combined_str) {
+        return Ok(http_url.encode_utf16().collect());
+    }
+    // Only http(s) reaches WinHTTP; anything else (e.g. a combined ws://
+    // URL) was mapped above. Scheme comes from Shlwapi, not string prefixes.
+    debug_assert!(url_scheme(&combined_str)
+        .is_some_and(|s| { s.eq_ignore_ascii_case("http") || s.eq_ignore_ascii_case("https") }));
+    Ok(combined)
 }
 
 pub(crate) fn build_websocket_headers(
