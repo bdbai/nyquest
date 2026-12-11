@@ -1,5 +1,7 @@
 //! `url` feature support for the NSURLSession backend, backed by `NSURL`.
 
+use std::borrow::Cow;
+
 use nyquest_interface::url::{normalize_port, ParsedUrl};
 use nyquest_interface::{Error as NyquestError, Result as NyquestResult};
 use objc2::rc::Retained;
@@ -52,6 +54,7 @@ fn to_parsed(url: &NSURL) -> NyquestResult<ParsedUrl> {
         password,
         host,
         port,
+        path,
         query,
         fragment,
     })
@@ -130,7 +133,7 @@ pub(crate) fn query_pairs(url: &ParsedUrl) -> Vec<(String, String)> {
 
 pub(crate) fn with_query_pairs(
     base: &ParsedUrl,
-    pairs: &[(&str, &str)],
+    pairs: &[(Cow<'_, str>, Cow<'_, str>)],
 ) -> NyquestResult<ParsedUrl> {
     let components = NSURLComponents::componentsWithString(&NSString::from_str(&base.href))
         .ok_or(NyquestError::InvalidUrl)?;
@@ -182,7 +185,7 @@ impl nyquest_interface::url::AnyUrlBackend for crate::NSUrlSessionBackend {
     fn with_query_pairs(
         &self,
         base: &ParsedUrl,
-        pairs: &[(&str, &str)],
+        pairs: &[(Cow<'_, str>, Cow<'_, str>)],
     ) -> NyquestResult<ParsedUrl> {
         with_query_pairs(base, pairs)
     }

@@ -70,15 +70,114 @@ fn test_with_query_pairs_roundtrip() {
 #[test]
 fn test_with_query_pairs_removes_query() {
     let base = parse("http://example.com/path?old=1");
-    let url = base.with_query_pairs(&[]).unwrap();
+    let url = base.without_query().unwrap();
     assert_eq!(url.query(), None);
     assert!(!url.as_str().contains('?'));
 }
 
 #[test]
+fn test_with_query_pairs_generic_types() {
+    use std::borrow::Cow;
+    let base = parse("http://example.com/");
+    // Owned `String`s passed by value (moved, not cloned).
+    let url = base
+        .with_query_pairs(vec![
+            ("a".to_string(), "1".to_string()),
+            ("b".to_string(), "x".to_string()),
+        ])
+        .unwrap();
+    assert_eq!(
+        url.query_pairs(),
+        vec![
+            ("a".to_string(), "1".to_string()),
+            ("b".to_string(), "x".to_string()),
+        ]
+    );
+    // Borrowed slice of owned pairs.
+    let owned = vec![("k".to_string(), "v".to_string())];
+    let url = base.with_query_pairs(&owned).unwrap();
+    assert_eq!(url.query_pairs(), vec![("k".to_string(), "v".to_string())]);
+    // Mixed `String` / `Cow<str>` as raised in review, by value.
+    let url = base
+        .with_query_pairs(vec![(
+            String::from("key"),
+            Cow::<'_, str>::Borrowed("value"),
+        )])
+        .unwrap();
+    assert_eq!(
+        url.query_pairs(),
+        vec![("key".to_string(), "value".to_string())]
+    );
+    // Array by value.
+    let url = base
+        .with_query_pairs([(String::from("k"), String::from("v"))])
+        .unwrap();
+    assert_eq!(url.query_pairs(), vec![("k".to_string(), "v".to_string())]);
+    // Non-`'static` borrows: local strings borrowed as `&str`.
+    let lk = String::from("nk");
+    let lv = String::from("nv");
+    let url = base.with_query_pairs([(lk.as_str(), lv.as_str())]).unwrap();
+    assert_eq!(
+        url.query_pairs(),
+        vec![("nk".to_string(), "nv".to_string())]
+    );
+    // Lazy iterator producing owned temporaries (collected once, moved).
+    let url = base
+        .with_query_pairs((0..2).map(|i| (format!("k{i}"), format!("v{i}"))))
+        .unwrap();
+    assert_eq!(
+        url.query_pairs(),
+        vec![
+            ("k0".to_string(), "v0".to_string()),
+            ("k1".to_string(), "v1".to_string()),
+        ]
+    );
+    // Explicitly typed empty still removes the query, though
+    // `without_query` is preferred.
+    let url = base
+        .with_query_pairs(Vec::<(String, String)>::new())
+        .unwrap();
+    assert_eq!(url.query(), None);
+}
+
+#[test]
+fn test_with_query_pairs_url_query_macro() {
+    use std::borrow::Cow;
+    let base = parse("http://example.com/");
+    // Heterogeneous types per pair: literals, owned `String`s, and `Cow`.
+    let url = base
+        .with_query_pairs(nyquest::url_query! {
+            "a" => "1",
+            "b" => String::from("2"),
+            String::from("c") => Cow::Borrowed("3"),
+        })
+        .unwrap();
+    assert_eq!(
+        url.query_pairs(),
+        vec![
+            ("a".to_string(), "1".to_string()),
+            ("b".to_string(), "2".to_string()),
+            ("c".to_string(), "3".to_string()),
+        ]
+    );
+    // Non-`'static` borrows and trailing comma.
+    let lv = String::from("nv");
+    let url = base
+        .with_query_pairs(nyquest::url_query! { "nk" => lv.as_str(), })
+        .unwrap();
+    assert_eq!(
+        url.query_pairs(),
+        vec![("nk".to_string(), "nv".to_string())]
+    );
+    // Empty macro invocation removes the query without annotations.
+    let url = base.with_query_pairs(nyquest::url_query! {}).unwrap();
+    assert_eq!(url.query(), None);
+}
+
+#[test]
 fn test_with_query_pairs_special_chars() {
     let base = parse("http://example.com/");
-    let url = base.with_query_pairs(&[("k&=", "v?/#")]).unwrap();
+    let url = base.with_query_pairs([("k&=", "v?/#")]).unwrap();
     // Encoded form round-trips through the facade decoder.
     assert_eq!(
         url.query_pairs(),

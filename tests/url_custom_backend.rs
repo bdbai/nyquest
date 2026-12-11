@@ -1,5 +1,7 @@
 #![cfg(feature = "url")]
 
+use std::borrow::Cow;
+
 use nyquest_interface::url::{AnyUrlBackend, ParsedUrl};
 
 struct EchoBackend;
@@ -32,7 +34,7 @@ impl AnyUrlBackend for EchoBackend {
     fn with_query_pairs(
         &self,
         base: &ParsedUrl,
-        _pairs: &[(&str, &str)],
+        _pairs: &[(Cow<'_, str>, Cow<'_, str>)],
     ) -> nyquest_interface::Result<ParsedUrl> {
         self.parse_url(&base.href)
     }

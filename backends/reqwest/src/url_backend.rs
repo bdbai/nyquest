@@ -1,5 +1,7 @@
 //! `url` feature support for the reqwest backend, backed by `reqwest::Url`.
 
+use std::borrow::Cow;
+
 use nyquest_interface::url::ParsedUrl;
 use nyquest_interface::{Error as NyquestError, Result as NyquestResult};
 
@@ -74,7 +76,7 @@ pub(crate) fn query_pairs(url: &ParsedUrl) -> Vec<(String, String)> {
 
 pub(crate) fn with_query_pairs(
     base: &ParsedUrl,
-    pairs: &[(&str, &str)],
+    pairs: &[(Cow<'_, str>, Cow<'_, str>)],
 ) -> NyquestResult<ParsedUrl> {
     let mut url = map_invalid(reqwest::Url::parse(&base.href))?;
     if pairs.is_empty() {
@@ -113,7 +115,7 @@ impl nyquest_interface::url::AnyUrlBackend for crate::ReqwestBackend {
     fn with_query_pairs(
         &self,
         base: &ParsedUrl,
-        pairs: &[(&str, &str)],
+        pairs: &[(Cow<'_, str>, Cow<'_, str>)],
     ) -> NyquestResult<ParsedUrl> {
         with_query_pairs(base, pairs)
     }

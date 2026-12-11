@@ -1,5 +1,7 @@
 //! `url` feature support for the curl backend, backed by `CURLU`.
 
+use std::borrow::Cow;
+
 use nyquest_interface::url::{normalize_port, ParsedUrl};
 use nyquest_interface::{Error as NyquestError, Result as NyquestResult};
 
@@ -111,7 +113,7 @@ fn query_pairs_of(url: &ParsedUrl) -> Vec<(String, String)> {
 
 fn with_query_pairs_internal(
     base: &ParsedUrl,
-    pairs: &[(&str, &str)],
+    pairs: &[(Cow<'_, str>, Cow<'_, str>)],
 ) -> InternalResult<ParsedUrl> {
     let base_cstr = cstring(&base.href)?;
     let mut handle = CurlUrl::parse_request(&base_cstr)?;
@@ -163,7 +165,7 @@ impl nyquest_interface::url::AnyUrlBackend for crate::CurlBackend {
     fn with_query_pairs(
         &self,
         base: &ParsedUrl,
-        pairs: &[(&str, &str)],
+        pairs: &[(Cow<'_, str>, Cow<'_, str>)],
     ) -> NyquestResult<ParsedUrl> {
         map_invalid(with_query_pairs_internal(base, pairs))
     }

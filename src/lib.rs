@@ -183,7 +183,7 @@ pub use request::{Method, Request};
 pub use status::StatusCode;
 #[cfg(feature = "url")]
 #[cfg_attr(docsrs, doc(cfg(feature = "url")))]
-pub use url::Url;
+pub use url::{IntoQueryPair, Url};
 #[cfg(any(feature = "async-ws", feature = "blocking-ws"))]
 #[cfg_attr(docsrs, doc(cfg(any(feature = "async-ws", feature = "blocking-ws"))))]
 pub use websocket::{WebSocketError, WebSocketInfo, WebSocketMessage, WebSocketResult};

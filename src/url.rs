@@ -7,6 +7,7 @@
 //! Query manipulation is delegated to the backend so platform-native query
 //! APIs are used where available.
 
+use std::borrow::Cow;
 use std::fmt;
 
 use nyquest_interface::register::BACKEND;
@@ -66,7 +67,7 @@ fn global_backend_query_pairs(url: &ParsedUrl) -> Vec<(String, String)> {
 
 fn global_backend_with_query_pairs(
     base: &ParsedUrl,
-    pairs: &[(&str, &str)],
+    pairs: &[(Cow<'_, str>, Cow<'_, str>)],
 ) -> crate::Result<ParsedUrl> {
     BACKEND
         .get()
@@ -80,6 +81,51 @@ fn reject_nul(s: &str) -> crate::Result<()> {
         return Err(crate::Error::InvalidUrl);
     }
     Ok(())
+}
+
+/// Conversion of one query pair into owned-or-borrowed strings.
+///
+/// This is the per-item bound behind [`Url::with_query_pairs`]: each item the
+/// caller iterates must convert into a `(Cow, Cow)` pair without forcing a
+/// particular container. Two impls cover every container shape with zero
+/// key/value-byte clones:
+///
+/// - owned `(K, V)` with `K/V: Into<Cow<'a, str>>` — moved in (`String` becomes
+///   `Cow::Owned` by move, `&'a str`/`Cow<'a>` become `Cow::Borrowed`);
+/// - borrowed `&(K, V)` with `K/V: AsRef<str>` — re-borrowed as
+///   `Cow::Borrowed` views into caller-held (or facade-moved) storage.
+///
+/// So `Vec<(String, String)>` by value, `&Vec<...>`, `&[...]`, arrays by
+/// value or by reference, and lazy iterators like
+/// `(0..n).map(|i| (format!(...), ...))` all work; the facade collects the
+/// resulting small `Vec<(Cow, Cow)>` and hands `&[...]` to the backend.
+pub trait IntoQueryPair<'a> {
+    /// Converts one query pair into owned-or-borrowed strings.
+    fn into_query_pair(self) -> (Cow<'a, str>, Cow<'a, str>);
+}
+
+impl<'a, K, V> IntoQueryPair<'a> for (K, V)
+where
+    K: Into<Cow<'a, str>>,
+    V: Into<Cow<'a, str>>,
+{
+    fn into_query_pair(self) -> (Cow<'a, str>, Cow<'a, str>) {
+        (self.0.into(), self.1.into())
+    }
+}
+
+impl<'a, 'b, K, V> IntoQueryPair<'a> for &'b (K, V)
+where
+    K: AsRef<str>,
+    V: AsRef<str>,
+    'b: 'a,
+{
+    fn into_query_pair(self) -> (Cow<'a, str>, Cow<'a, str>) {
+        (
+            Cow::Borrowed(self.0.as_ref()),
+            Cow::Borrowed(self.1.as_ref()),
+        )
+    }
 }
 
 impl Url {
@@ -224,7 +270,37 @@ impl Url {
 
     /// Returns a copy of this URL with its query replaced by `pairs`.
     ///
-    /// An empty `pairs` slice removes the query. The fragment is dropped.
+    /// Each iterated item converts into a `(Cow, Cow)` pair (see
+    /// [`IntoQueryPair`]): owned `(K, V)` pairs with `K/V: Into<Cow>` are
+    /// moved in without cloning string bytes, and `&(K, V)` references with
+    /// `K/V: AsRef<str>` are re-borrowed as `Cow::Borrowed` views. That
+    /// covers borrowed or owned slices, `Vec`s, arrays, and lazy iterators.
+    /// Containers still require one uniform element type, so for mixed
+    /// types per pair (e.g. a `"lit"` key next to a `String` value in
+    /// another pair) use [`crate::url_query`]:
+    ///
+    /// ```no_run
+    /// # use std::borrow::Cow;
+    /// # use nyquest::{Url, url_query};
+    /// # let url = Url::parse("http://example.com/").unwrap();
+    /// let _ = url.with_query_pairs(&[("a", "1")]).unwrap();
+    /// let _ = url
+    ///     .with_query_pairs(vec![("a".to_string(), "1".to_string())])
+    ///     .unwrap();
+    /// let _ = url
+    ///     .with_query_pairs(vec![(String::from("k"), Cow::Borrowed("v"))])
+    ///     .unwrap();
+    /// let _ = url
+    ///     .with_query_pairs((0..2).map(|i| (format!("k{i}"), format!("v{i}"))))
+    ///     .unwrap();
+    /// let _ = url
+    ///     .with_query_pairs(url_query! {"a" => "1", "b" => 2.to_string()})
+    ///     .unwrap();
+    /// ```
+    ///
+    /// An empty input removes the query, but an empty literal needs a type
+    /// annotation; prefer [`Url::without_query`] for that case. The fragment
+    /// is dropped.
     /// Encoding follows `application/x-www-form-urlencoded` (space becomes
     /// `+`).
     ///
@@ -245,9 +321,33 @@ impl Url {
     /// # Panics
     ///
     /// Panics if no backend is registered.
-    pub fn with_query_pairs(&self, pairs: &[(&str, &str)]) -> crate::Result<Self> {
+    pub fn with_query_pairs<'a, I, J>(&self, pairs: I) -> crate::Result<Self>
+    where
+        I: IntoIterator<Item = J>,
+        J: IntoQueryPair<'a>,
+    {
+        let owned: Vec<_> = pairs
+            .into_iter()
+            .map(IntoQueryPair::into_query_pair)
+            .collect();
         Ok(Self {
-            inner: global_backend_with_query_pairs(&self.inner, pairs)?,
+            inner: global_backend_with_query_pairs(&self.inner, &owned)?,
+        })
+    }
+
+    /// Returns a copy of this URL with its query removed.
+    ///
+    /// This is equivalent to `with_query_pairs` with an empty slice, but
+    /// avoids the type annotation an empty slice would require
+    /// (e.g. `&[] as &[(&str, &str)]`).
+    /// The fragment is dropped.
+    ///
+    /// # Panics
+    ///
+    /// Panics if no backend is registered.
+    pub fn without_query(&self) -> crate::Result<Self> {
+        Ok(Self {
+            inner: global_backend_with_query_pairs(&self.inner, &[])?,
         })
     }
 
@@ -256,14 +356,32 @@ impl Url {
     ///
     /// The same platform differences as [`Url::with_query_pairs`] apply,
     /// depending on which backend value is passed.
-    pub fn with_query_pairs_with(
+    pub fn with_query_pairs_with<'a, I, J>(
         &self,
         backend: &impl AnyUrlBackend,
-        pairs: &[(&str, &str)],
-    ) -> crate::Result<Self> {
+        pairs: I,
+    ) -> crate::Result<Self>
+    where
+        I: IntoIterator<Item = J>,
+        J: IntoQueryPair<'a>,
+    {
+        let owned: Vec<(Cow<'a, str>, Cow<'a, str>)> = pairs
+            .into_iter()
+            .map(IntoQueryPair::into_query_pair)
+            .collect();
         Ok(Self {
             inner: backend
-                .with_query_pairs(&self.inner, pairs)
+                .with_query_pairs(&self.inner, &owned)
+                .map_err(crate::Error::from)?,
+        })
+    }
+
+    /// Returns a copy of this URL with its query removed,
+    /// resolved with a custom backend value.
+    pub fn without_query_with(&self, backend: &impl AnyUrlBackend) -> crate::Result<Self> {
+        Ok(Self {
+            inner: backend
+                .with_query_pairs(&self.inner, &[])
                 .map_err(crate::Error::from)?,
         })
     }
@@ -307,4 +425,53 @@ impl fmt::Debug for Url {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Url({:?})", self.inner.href)
     }
+}
+
+/// Constructs a query-pair array from heterogeneous key/value types.
+///
+/// Each key and value can be any type that implements
+/// `Into<Cow<'_, str>>` (`&str`, `String`, `Cow<str>`, ...), and each pair
+/// may use different types. This fills the gap generics cannot: a
+/// `Vec` or array literal requires one uniform element type, so
+/// `vec![("a", "1"), ("b", owned_string)]` does not compile without
+/// manually unifying to `Cow`. The macro converts each side to `Cow`
+/// before collecting, so mixed literals and owned strings just work:
+///
+/// ```
+/// # use std::borrow::Cow;
+/// # use nyquest::url_query;
+/// let page = 2;
+/// let pairs = url_query! {
+///     "filter" => "all",
+///     "page" => page.to_string(),
+///     String::from("q") => Cow::Borrowed("x"),
+/// };
+/// assert_eq!(pairs.len(), 3);
+/// ```
+///
+/// The result is a `[(Cow<'_, str>, Cow<'_, str>); N]` array ready for
+/// [`Url::with_query_pairs`]. If a `Vec` is needed, collect it
+/// (e.g. `url_query! { ... }.into_iter().collect::<Vec<_>>()`):
+///
+/// ```no_run
+/// # use nyquest::{Url, url_query};
+/// # let url = Url::parse("http://example.com/").unwrap();
+/// let _ = url.with_query_pairs(url_query! {"a" => "1"}).unwrap();
+/// ```
+///
+/// An empty invocation yields an empty array (unlike a bare `&[]`, no type
+/// annotation is needed), though [`Url::without_query`] is preferred for
+/// that case.
+#[macro_export]
+macro_rules! url_query {
+    ($($key:expr => $value:expr),* $(,)?) => {{
+        let kvp: [(
+            ::std::borrow::Cow<'_, str>,
+            ::std::borrow::Cow<'_, str>,
+        ); _] = [$((
+            ::std::convert::Into::<::std::borrow::Cow<'_, str>>::into($key),
+            ::std::convert::Into::<::std::borrow::Cow<'_, str>>::into($value),
+        ),)*];
+        kvp
+    }};
 }

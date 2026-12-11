@@ -4,6 +4,7 @@
 //! for relative resolution. `WinHttpCrackUrl` only understands `http`/`https`,
 //! so `ws`/`wss` are cracked as their `http` counterparts and mapped back.
 
+use std::borrow::Cow;
 use std::ptr::null_mut;
 use std::slice;
 
@@ -275,7 +276,7 @@ pub(crate) fn query_pairs(url: &ParsedUrl) -> Vec<(String, String)> {
 
 pub(crate) fn with_query_pairs(
     base: &ParsedUrl,
-    pairs: &[(&str, &str)],
+    pairs: &[(Cow<'_, str>, Cow<'_, str>)],
 ) -> NyquestResult<ParsedUrl> {
     // WinHTTP exposes no query setter; splice + re-crack like the facade
     // used to. The fragment is dropped per the facade contract.
@@ -320,7 +321,7 @@ impl nyquest_interface::url::AnyUrlBackend for crate::WinHttpBackend {
     fn with_query_pairs(
         &self,
         base: &ParsedUrl,
-        pairs: &[(&str, &str)],
+        pairs: &[(Cow<'_, str>, Cow<'_, str>)],
     ) -> NyquestResult<ParsedUrl> {
         with_query_pairs(base, pairs)
     }

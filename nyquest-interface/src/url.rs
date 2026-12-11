@@ -10,6 +10,8 @@
 //!
 //! All of this is gated behind the `url` cargo feature.
 
+use std::borrow::Cow;
+
 use crate::{Error, Result};
 
 /// Normalized URL components as returned by a backend.
@@ -79,7 +81,10 @@ pub trait AnyUrlBackend: Send + Sync + 'static {
     fn query_pairs(&self, url: &ParsedUrl) -> Vec<(String, String)>;
     /// Returns a copy of `base` with its query replaced by `pairs`.
     ///
-    /// An empty `pairs` slice removes the query. The fragment is dropped.
+    /// `pairs` is a slice of owned-or-borrowed strings so the facade can pass
+    /// caller-held storage without cloning key/value bytes: `Cow::Borrowed`
+    /// borrows, `Cow::Owned` moves. An empty slice removes the query. The
+    /// fragment is dropped.
     /// Encoding follows `application/x-www-form-urlencoded` (space becomes
     /// `+`), except for the platform differences noted below.
     ///
@@ -92,7 +97,11 @@ pub trait AnyUrlBackend: Send + Sync + 'static {
     /// - NSURLSession (`NSURLQueryItem`) follows RFC 3986 for `+`/space:
     ///   `+` stays literal (form requires `%2B`) and space becomes `%20`
     ///   (form requires `+`).
-    fn with_query_pairs(&self, base: &ParsedUrl, pairs: &[(&str, &str)]) -> Result<ParsedUrl>;
+    fn with_query_pairs(
+        &self,
+        base: &ParsedUrl,
+        pairs: &[(Cow<'_, str>, Cow<'_, str>)],
+    ) -> Result<ParsedUrl>;
 }
 
 /// Returns the well-known default port for `scheme`, if any.
