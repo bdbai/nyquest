@@ -35,6 +35,10 @@ cfg_if::cfg_if! {
         mod timer;
         mod uri;
         #[cfg(any(feature = "async-ws", feature = "blocking-ws"))]
+        mod url;
+        #[cfg(feature = "url")]
+        mod url_backend;
+        #[cfg(any(feature = "async-ws", feature = "blocking-ws"))]
         mod websocket;
 
         /// Registers [`WinrtBackend`] as global default.

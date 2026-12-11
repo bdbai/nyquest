@@ -16,6 +16,7 @@ pub struct Response {
 
 impl Response {
     /// Get the `StatusCode` of this Response.
+    #[inline]
     pub fn status(&self) -> StatusCode {
         self.inner.status().into()
     }
@@ -33,6 +34,7 @@ impl Response {
     }
 
     /// Get the `content-length` of this response, if known by the backend.
+    #[inline]
     pub fn content_length(&self) -> Option<u64> {
         self.inner.content_length()
     }
@@ -41,8 +43,8 @@ impl Response {
     ///
     /// Multiple values may be returned if the header is present multiple times, depending on the
     /// backend implementation.
-    pub fn get_header(&self, header: &str) -> crate::Result<Vec<String>> {
-        Ok(self.inner.get_header(header)?)
+    pub fn get_header(&self, header: impl AsRef<str>) -> crate::Result<Vec<String>> {
+        Ok(self.inner.get_header(header.as_ref())?)
     }
 
     /// Get the full response text.
@@ -54,6 +56,7 @@ impl Response {
     /// [`crate::ClientBuilder::max_response_buffer_size`] option. If the backend is not able to
     /// receive the response body within the limit, [`crate::Error::ResponseTooLarge`] will be
     /// returned.
+    #[inline]
     pub async fn text(mut self) -> crate::Result<String> {
         Ok(self.inner.as_mut().text().await?)
     }
@@ -64,6 +67,7 @@ impl Response {
     /// [`crate::ClientBuilder::max_response_buffer_size`] option. If the backend is not able to
     /// receive the response body within the limit, [`crate::Error::ResponseTooLarge`] will be
     /// returned.
+    #[inline]
     pub async fn bytes(mut self) -> crate::Result<Vec<u8>> {
         Ok(self.inner.as_mut().bytes().await?)
     }
@@ -83,6 +87,7 @@ impl Response {
     /// Turn the response body into a [`futures_io::AsyncRead`] stream.
     #[cfg(feature = "async-stream")]
     #[cfg_attr(docsrs, doc(cfg(feature = "async-stream")))]
+    #[inline]
     pub fn into_async_read(self) -> AsyncReadStream {
         AsyncReadStream::new(self.inner)
     }

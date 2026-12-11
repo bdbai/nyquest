@@ -92,7 +92,82 @@ impl<'b> ParsedUrl<'b> {
     }
 }
 
+/// Extracts the URL scheme via `UrlGetPartW(URL_PART_SCHEME)` (Shlwapi).
+///
+/// Unlike a handwritten `find("://")` scan, scheme parsing follows the
+/// platform's URL rules and supports any scheme (`http`, `ws`, `ftp`,
+/// custom, …). Returns `None` for relative references, invalid URLs, or
+/// interior NULs.
+#[cfg(any(feature = "url", feature = "async-ws", feature = "blocking-ws"))]
+pub(crate) fn url_scheme(url: &str) -> Option<String> {
+    if url.contains('\0') {
+        return None;
+    }
+    let wide: Vec<u16> = url.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut out = [0u16; 128];
+    let mut out_len = out.len() as u32;
+    let hr = unsafe {
+        UrlGetPartW(
+            wide.as_ptr(),
+            out.as_mut_ptr(),
+            &mut out_len,
+            URL_PART_SCHEME as u32,
+            0,
+        )
+    };
+    if hr != 0 {
+        return None;
+    }
+    let end = out.iter().position(|&c| c == 0).unwrap_or(out.len());
+    if end == 0 {
+        return None;
+    }
+    String::from_utf16(&out[..end])
+        .ok()
+        .filter(|s| !s.is_empty())
+}
+
+/// Returns `true` for absolute URLs (those carrying a scheme).
+///
+/// Backed by `UrlIsW(URLIS_URL)` (Shlwapi), not by a handwritten scheme
+/// allow-list, so any platform-recognized absolute URL bypasses base
+/// combination in [`concat_url`] and takes the replace-base path in the
+/// `url` backend.
+pub(crate) fn is_absolute_url(s: &str) -> bool {
+    if s.contains('\0') {
+        return false;
+    }
+    let wide: Vec<u16> = s.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe { UrlIsW(wide.as_ptr(), URLIS_URL) != 0 }
+}
+
+/// Maps a `ws(s)://` URL to its `http(s)` counterpart for WinHTTP requests.
+/// Returns `None` when the scheme is not `ws`/`wss`; the caller then falls
+/// back to normal relative resolution.
+///
+/// Scheme detection comes from `UrlGetPartW` ([`url_scheme`]); only the
+/// `://`-suffix splice uses the backend-provided scheme length, never a
+/// hardcoded `"ws://"` prefix scan.
+#[cfg(any(feature = "async-ws", feature = "blocking-ws"))]
+pub(crate) fn map_ws_to_http(url: &str) -> Option<String> {
+    let scheme = url_scheme(url)?;
+    let rest = url.get(scheme.len()..)?.strip_prefix("://")?;
+    if scheme.eq_ignore_ascii_case("ws") {
+        Some(format!("http://{rest}"))
+    } else if scheme.eq_ignore_ascii_case("wss") {
+        Some(format!("https://{rest}"))
+    } else {
+        None
+    }
+}
+
 /// Concatenates base URL with relative URI using UrlCombineW.
+///
+/// `UrlCombineW` natively resolves absolute relatives (returns them as-is),
+/// so no handwritten `is_absolute_url` pre-check is needed: when a base is
+/// present we always try the platform combiner first and fall back to the
+/// relative as-is when the combiner rejects it (e.g. unknown scheme),
+/// letting downstream `WinHttpCrackUrl` validation decide.
 pub(crate) fn concat_url(
     base_url_wide: Option<&[u16]>,
     relative_uri: &str,
@@ -101,19 +176,7 @@ pub(crate) fn concat_url(
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect();
-    let is_absolute = relative_uri
-        .get(..7)
-        .is_some_and(|s| s.eq_ignore_ascii_case("http://"))
-        || relative_uri
-            .get(..8)
-            .is_some_and(|s| s.eq_ignore_ascii_case("https://"))
-        || relative_uri
-            .get(..5)
-            .is_some_and(|s| s.eq_ignore_ascii_case("ws://"))
-        || relative_uri
-            .get(..6)
-            .is_some_and(|s| s.eq_ignore_ascii_case("wss://"));
-    if let Some(base_wide) = base_url_wide.filter(|_| !is_absolute) {
+    if let Some(base_wide) = base_url_wide {
         if !base_wide.ends_with(&[0]) {
             panic!("base_url must be null-terminated wide string");
         }
@@ -133,15 +196,20 @@ pub(crate) fn concat_url(
             )
         };
 
-        return if result == 0 {
+        if result == 0 {
             // S_OK = 0, find the null terminator
             let len = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
             buffer.truncate(len);
             buffer.shrink_to_fit();
-            Ok(buffer)
-        } else {
-            Err(NyquestError::InvalidUrl)
-        };
+            return Ok(buffer);
+        }
+        // Combiner rejected it: treat as absolute-with-unknown-scheme or
+        // invalid and return the relative as-is for downstream validation.
+        if is_absolute_url(relative_uri) {
+            relative_wide.pop();
+            return Ok(relative_wide);
+        }
+        return Err(NyquestError::InvalidUrl);
     }
 
     relative_wide.pop();

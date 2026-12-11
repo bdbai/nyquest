@@ -70,6 +70,12 @@ progress = [
     "nyquest-backend-winrt/progress",
     "nyquest-backend-nsurlsession/progress",
 ]
+url = [
+    "nyquest/url",
+    "nyquest-backend-curl/url",
+    "nyquest-backend-winrt/url",
+    "nyquest-backend-nsurlsession/url",
+]
 auto-register = ["dep:ctor"]
 
 [dependencies]

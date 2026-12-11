@@ -15,7 +15,7 @@ edition = "2021"
 keywords = ["http", "client", "native", "winhttp", "nsurlsession"]
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/bdbai/nyquest"
-rust-version = "1.80"
+rust-version = "1.85"
 exclude = [".vscode/*", ".github/*", "examples/README.md", "rustfmt.toml"]
 
 [workspace.dependencies]
@@ -50,7 +50,7 @@ rust-version.workspace = true
 exclude.workspace = true
 
 [package.metadata.docs.rs]
-features = ["async-stream", "blocking-stream", "multipart", "json", "async-ws", "blocking-ws", "cookies", "progress"]
+features = ["async-stream", "blocking-stream", "multipart", "json", "async-ws", "blocking-ws", "cookies", "progress", "url"]
 rustdoc-args = ["--cfg", "docsrs"]
 
 [features]
@@ -64,6 +64,7 @@ cookies = ["nyquest-interface/cookies"]
 multipart = ["nyquest-interface/multipart"]
 json = ["dep:serde", "dep:serde_json"]
 progress = ["nyquest-interface/progress"]
+url = ["nyquest-interface/url"]
 
 [dependencies]
 nyquest-interface = { version = "0.5.0", path = "nyquest-interface", default-features = false }

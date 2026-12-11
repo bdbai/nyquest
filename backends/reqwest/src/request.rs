@@ -4,8 +4,7 @@ use std::borrow::Cow;
 use http::HeaderMap;
 use http::{header::CONTENT_TYPE, HeaderName, HeaderValue};
 use nyquest_interface::Method;
-use reqwest::{Client, RequestBuilder};
-use url::Url;
+use reqwest::{Client, RequestBuilder, Url};
 
 use crate::{
     client::ReqwestClient,

@@ -11,7 +11,7 @@ use crate::curl_ng::easy::{AsRawEasyMut, EasyCallback};
 use crate::curl_ng::url::CurlUrl;
 use crate::curl_ng::CurlStringList;
 use crate::request::{populate_options, EasyHandle};
-use crate::url::join_url;
+use crate::url::{join_url, map_http_to_ws};
 
 pub(crate) const CURLWS_TEXT: c_int = 1 << 0;
 pub(crate) const CURLWS_BINARY: c_int = 1 << 1;
@@ -118,14 +118,8 @@ pub(crate) fn configure_websocket_easy<C: EasyCallback>(
     uri: Cow<'static, str>,
     protocols: Vec<Cow<'static, str>>,
 ) -> WebSocketResult<()> {
-    let mut url = join_url(base_url, &uri).map_err(|_| WebSocketError::InvalidUrl)?;
-    if url_has_scheme(&url, "http://") {
-        url = url.replacen("http://", "ws://", 1);
-    } else if url_has_scheme(&url, "https://") {
-        url = url.replacen("https://", "wss://", 1);
-    } else if !url_has_scheme(&url, "ws://") && !url_has_scheme(&url, "wss://") {
-        return Err(WebSocketError::InvalidUrl);
-    }
+    let joined = join_url(base_url, &uri).map_err(|_| WebSocketError::InvalidUrl)?;
+    let url = map_http_to_ws(&joined).map_err(|_| WebSocketError::InvalidUrl)?;
 
     let mut header_list = CurlStringList::default();
     if !protocols.is_empty() {
@@ -151,9 +145,4 @@ pub(crate) fn configure_websocket_easy<C: EasyCallback>(
             Ok(())
         })
         .map_err(|e| nyquest_to_ws_error(e.into()))
-}
-
-fn url_has_scheme(url: &str, scheme: &str) -> bool {
-    url.get(..scheme.len())
-        .is_some_and(|s| s.eq_ignore_ascii_case(scheme))
 }

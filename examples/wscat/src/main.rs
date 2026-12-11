@@ -16,7 +16,8 @@ use std::{
 
 use nyquest::{
     blocking::{WebSocket, WebSocketSender},
-    ClientBuilder, WebSocketMessage,
+    websocket::WebSocketMessage,
+    ClientBuilder,
 };
 
 fn main() {

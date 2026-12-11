@@ -13,7 +13,7 @@ use crate::{
         mime::{MimePartContent, MimePartReader},
         CurlCodeContext, CurlStringList,
     },
-    url::form_url_encode,
+    url::{form_url_encode, is_secure_url},
     CurlHandle,
 };
 
@@ -52,13 +52,8 @@ pub fn populate_options(
             https,
             proxy_bypass,
         } => {
-            let is_https = url
-                .get(0..5)
-                .is_some_and(|proto| proto.eq_ignore_ascii_case("https"))
-                || url
-                    .get(0..6)
-                    .is_some_and(|proto| proto.eq_ignore_ascii_case("wss://"));
-            match (is_https, http, https) {
+            let is_secure = is_secure_url(url);
+            match (is_secure, http, https) {
                 (false, Some(http), _) => raw.as_mut().set_proxy(&**http)?,
                 (true, _, Some(https)) => {
                     raw.as_mut().set_proxy(&**https)?;
@@ -155,10 +150,9 @@ pub fn populate_request<S, C: EasyCallback, R: MimePartReader + Send + 'static>(
                 let mut buf =
                     Vec::with_capacity(fields.iter().map(|(k, v)| k.len() + v.len() + 2).sum());
                 for (name, value) in fields {
-                    let easy = raw.as_mut().raw();
-                    form_url_encode(easy, name, &mut buf);
+                    form_url_encode(name, &mut buf);
                     buf.push(b'=');
-                    form_url_encode(easy, value, &mut buf);
+                    form_url_encode(value, &mut buf);
                     buf.push(b'&');
                 }
                 raw.as_mut().set_post_fields_copy(Some(&*buf))?;

@@ -25,6 +25,7 @@ async-ws = ["async", "dep:futures-sink"]
 blocking-ws = ["blocking"]
 cookies = []
 progress = []
+url = []
 
 [dependencies]
 thiserror.workspace = true

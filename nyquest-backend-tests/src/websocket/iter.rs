@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use nyquest::WebSocketMessage;
+use nyquest::websocket::WebSocketMessage;
 
 use super::{assert_close, init_ws_backend, spawn_server};
 

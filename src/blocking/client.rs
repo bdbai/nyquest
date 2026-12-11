@@ -49,6 +49,7 @@ impl ClientBuilder {
     /// # Panic
     ///
     /// Panics if no backend is registered.
+    #[inline]
     pub fn build_blocking(self) -> crate::Result<BlockingClient> {
         Ok(BlockingClient {
             client: BACKEND
@@ -62,6 +63,7 @@ impl ClientBuilder {
 impl BlockingClient {
     /// Sends a request to the server and returns the response. The current thread will be blocked
     /// until the response is available or an error occurs.
+    #[inline]
     pub fn request(&self, req: Request) -> crate::Result<Response> {
         let res = self.client.request(req.inner)?;
         Ok(res.into())

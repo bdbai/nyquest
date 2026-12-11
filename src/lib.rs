@@ -125,6 +125,7 @@
 //!   APIs always return an [`std::io::ErrorKind::Unsupported`] I/O error. Automatic session
 //!   cookies still work there, controlled by [`ClientBuilder::no_cookies`].
 //! - `progress`: Enable HTTP upload and download progress tracking.
+//! - `url`: Enable platform-backed URL parsing and manipulation via `Url`.
 //!
 //! [^1]: Subject to the backend's capability.
 //!
@@ -140,8 +141,11 @@ mod body;
 mod cookies;
 mod error;
 mod request;
+#[cfg(feature = "url")]
+mod url;
 #[cfg(any(feature = "async-ws", feature = "blocking-ws"))]
-mod websocket;
+#[cfg_attr(docsrs, doc(cfg(any(feature = "async-ws", feature = "blocking-ws"))))]
+pub mod websocket;
 
 #[cfg(feature = "async")]
 #[cfg_attr(docsrs, doc(cfg(feature = "async")))]
@@ -178,6 +182,18 @@ pub use r#async::client::AsyncClient;
 pub use r#async::progress::ProgressStream;
 pub use request::{Method, Request};
 pub use status::StatusCode;
-#[cfg(any(feature = "async-ws", feature = "blocking-ws"))]
-#[cfg_attr(docsrs, doc(cfg(any(feature = "async-ws", feature = "blocking-ws"))))]
-pub use websocket::{WebSocketError, WebSocketInfo, WebSocketMessage, WebSocketResult};
+#[cfg(feature = "url")]
+#[cfg_attr(docsrs, doc(cfg(feature = "url")))]
+pub use url::{IntoQueryPair, Url};
+
+/// A marker type representing the globally registered backend.
+///
+/// This is the default handle for [`ClientBuilder`] and
+/// [`Url`]: operations resolve the global backend on each use
+/// and panic if none is registered.
+///
+/// It implements each backend capability (e.g. `AnyUrlBackend` when the
+/// `url` feature is enabled) by resolving the globally registered backend
+/// on each call.
+#[derive(Debug, Clone, Default)]
+pub struct GlobalBackend;

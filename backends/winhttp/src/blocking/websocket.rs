@@ -108,7 +108,7 @@ impl BlockingSocket {
             {
                 return Err(WebSocketError::MessageTooLarge);
             }
-            let buffer_filled = unsafe { buffer[..read_len].assume_init_ref() };
+            let buffer_filled = unsafe { &*(&buffer[..read_len] as *const _ as *const [u8]) };
             message.extend_from_slice(buffer_filled);
             match buffer_type {
                 WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE => {

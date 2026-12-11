@@ -33,6 +33,9 @@ cfg_if::cfg_if! {
     }
 }
 
+#[cfg(all(target_vendor = "apple", feature = "url"))]
+mod url_backend;
+
 /// The backend implementation using `NSURLSession`.
 #[derive(Clone)]
 pub struct NSUrlSessionBackend;

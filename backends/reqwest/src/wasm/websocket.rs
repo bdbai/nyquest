@@ -8,7 +8,7 @@ use gloo_net::websocket::{Message as GlooMessage, WebSocketError as GlooError};
 use nyquest_interface::websocket::{
     WebSocketError, WebSocketInfo, WebSocketMessage, WebSocketResult,
 };
-use url::Url;
+use reqwest::Url;
 
 use crate::request::build_url;
 use crate::wasm::send_wrapper::SendWrapper;

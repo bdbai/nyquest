@@ -78,12 +78,12 @@ The following items are planned in MVP:
 - [x] Presets
 - [x] Documentation
 - [x] Progress tracking
+- [x] URL manipulation utilities
 
 Future work may include:
 
 - [ ] Backend: WASM fetch
 - [ ] Direct file upload/download support
-- [ ] URL manipulation utilities
 - [ ] Middleware infrastructure
 - [ ] Telemetry
 - [ ] Backend: Plugin FFI via libloading
@@ -91,6 +91,26 @@ Future work may include:
 - [ ] Backend: libsoup3
 - [ ] Backend: QNetworkAccessManager
 - [ ] Explore alternative options on Android other than libcurl
+
+## AI assistance disclosure
+
+Since the WinHTTP backend (`#44`), development (WinHTTP, WebSocket,
+cookies, progress tracking, URL utilities) has been written with extensive
+assistance from AI coding agents, directed and reviewed by the maintainer:
+
+- The maintainer writes the spec, reviews every diff, requests revisions,
+  resolves PR review comments, and runs manual verification. Nothing is
+  merged blindly from the agent.
+- Large features go through heavy iteration — typically dozens to hundreds
+  of review–revision rounds per feature before merge (see e.g. `#44`,
+  `#55`–`#59` and the URL follow-ups in git history).
+- Every change is gated by automated checks: `cargo fmt --check`, `clippy`
+  with `-D warnings`, the `nyquest-backend-tests` cross-backend matrix,
+  `cargo-hack` feature-powerset checks (including Apple-target cross-checks),
+  plus doctests and examples.
+- Backend behavior differences are verified against real platform APIs rather
+  than assumed by the model; intentional parity gaps are documented in code
+  and tests instead of being papered over.
 
 ## License
 

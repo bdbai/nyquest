@@ -24,6 +24,7 @@ impl Method {
     }
 
     /// Constructs a `GET` method.
+    #[inline]
     pub fn get() -> Self {
         Self {
             inner: MethodImpl::Get,
@@ -31,6 +32,7 @@ impl Method {
     }
 
     /// Constructs a `POST` method.
+    #[inline]
     pub fn post() -> Self {
         Self {
             inner: MethodImpl::Post,
@@ -38,6 +40,7 @@ impl Method {
     }
 
     /// Constructs a `PUT` method.
+    #[inline]
     pub fn put() -> Self {
         Self {
             inner: MethodImpl::Put,
@@ -45,6 +48,7 @@ impl Method {
     }
 
     /// Constructs a `DELETE` method.
+    #[inline]
     pub fn delete() -> Self {
         Self {
             inner: MethodImpl::Delete,
@@ -52,6 +56,7 @@ impl Method {
     }
 
     /// Constructs a `PATCH` method.
+    #[inline]
     pub fn patch() -> Self {
         Self {
             inner: MethodImpl::Patch,
@@ -59,6 +64,7 @@ impl Method {
     }
 
     /// Constructs a `HEAD` method.
+    #[inline]
     pub fn head() -> Self {
         Self {
             inner: MethodImpl::Head,

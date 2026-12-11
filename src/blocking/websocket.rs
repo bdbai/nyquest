@@ -38,12 +38,14 @@ impl WebSocketSender {
     }
 
     /// Sends a message.
+    #[inline]
     pub fn send(&mut self, data: WebSocketMessage) -> WebSocketResult<()> {
         self.inner
             .send(data.into_interface())
             .map_err(WebSocketError::from_interface)
     }
     /// Closes the connection.
+    #[inline]
     pub fn close(mut self) -> WebSocketResult<()> {
         self.inner.close().map_err(WebSocketError::from_interface)
     }
@@ -66,6 +68,7 @@ impl WebSocketReceiver {
     }
 
     /// Receives the next message.
+    #[inline]
     pub fn receive(&mut self) -> WebSocketResult<WebSocketMessage> {
         self.inner
             .receive()
@@ -89,8 +92,8 @@ impl fmt::Debug for WebSocketReceiver {
 /// stops.
 ///
 /// ```no_run
-/// # use nyquest::{BlockingClient, WebSocketMessage};
-/// # fn run(client: BlockingClient) -> Result<(), nyquest::WebSocketError> {
+/// # use nyquest::{BlockingClient, websocket::{WebSocketError, WebSocketMessage}};
+/// # fn run(client: BlockingClient) -> Result<(), WebSocketError> {
 /// let mut ws = client.connect_websocket("ws://example.com", None)?;
 /// ws.sender.send(WebSocketMessage::text("hello"))?;
 /// ws.sender.send(WebSocketMessage::binary([1, 2, 3]))?;

@@ -1,52 +1,123 @@
-use std::{borrow::Cow, ffi::CString};
+use std::borrow::Cow;
 
 use nyquest_interface::Error as NyquestError;
 
-use crate::curl_ng::url::CurlUrl;
+use crate::curl_ng::url::{cstring, invalid_ctx, CurlUrl};
+use crate::curl_ng::{easy_escape, easy_unescape, CurlCodeContext};
+
+pub(crate) fn map_invalid<T>(r: Result<T, CurlCodeContext>) -> Result<T, NyquestError> {
+    r.map_err(|_| NyquestError::InvalidUrl)
+}
+
+/// Appends `s` form-escaped to `out`: `curl_easy_escape` output with `%20`
+/// (space) rewritten as `+`, matching `application/x-www-form-urlencoded`
+/// except for `*`/`~` (libcurl follows RFC 3986 there: `*`→`%2A`, `~` kept;
+/// see the `AnyUrlBackend` docs for the acknowledged platform differences).
+pub(crate) fn append_form_escaped(s: &str, out: &mut Vec<u8>) {
+    if s.is_empty() {
+        return;
+    }
+    // Reuses `easy_escape` (no `form_urlencoded` dep): it leaves unreserved
+    // characters as-is, matching form encoding except for space (and the
+    // documented `*`/`~` difference, which is kept as native behavior).
+    let escaped = easy_escape(s.as_bytes()).expect("curl_easy_escape returned null");
+    let mut encoded = escaped.as_bytes();
+    while let Some(idx) = memchr::memmem::find(encoded, b"%20") {
+        out.extend_from_slice(&encoded[..idx]);
+        out.push(b'+');
+        encoded = &encoded[idx + 3..];
+    }
+    out.extend_from_slice(encoded);
+}
+
+/// Decodes one `application/x-www-form-urlencoded` component.
+///
+/// `+` means space; `%XX` is percent-decoded via libcurl (which leaves `+`
+/// alone, hence the prior replacement). UTF-8 errors are lossy-replaced to
+/// match `form_urlencoded::parse`.
+pub(crate) fn decode_form_component(s: &str) -> String {
+    if s.is_empty() {
+        return String::new();
+    }
+    let replaced: Vec<u8> = s
+        .bytes()
+        .map(|b| if b == b'+' { b' ' } else { b })
+        .collect();
+    let (unescaped, out_len) = easy_unescape(&replaced).expect("curl_easy_unescape returned null");
+    // SAFETY: `out_len` is the length libcurl reported for this same pointer.
+    let bytes = unsafe { unescaped.as_bytes_with_len(out_len) };
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+fn parse_base_url_internal(base: &str) -> Result<CurlUrl, CurlCodeContext> {
+    let base_cstr = cstring(base)?;
+    CurlUrl::parse_base(&base_cstr)
+}
 
 pub(crate) fn parse_base_url(base: &str) -> Result<CurlUrl, NyquestError> {
-    let base_cstr = CString::new(base).map_err(|_| NyquestError::InvalidUrl)?;
-    CurlUrl::parse_base(&base_cstr).map_err(|_| NyquestError::InvalidUrl)
+    map_invalid(parse_base_url_internal(base))
+}
+
+fn join_url_internal(base: Option<&CurlUrl>, relative: &str) -> Result<String, CurlCodeContext> {
+    let relative_cstr = cstring(relative)?;
+    CurlUrl::join(base, &relative_cstr)
 }
 
 pub(crate) fn join_url(base: Option<&CurlUrl>, relative: &str) -> Result<String, NyquestError> {
-    let relative_cstr = CString::new(relative).map_err(|_| NyquestError::InvalidUrl)?;
-    CurlUrl::join(base, &relative_cstr).map_err(|_| NyquestError::InvalidUrl)
+    map_invalid(join_url_internal(base, relative))
 }
 
-pub(crate) fn form_url_encode<'s>(
-    easy: *mut curl_sys::CURL,
-    input: impl Into<Cow<'s, str>>,
-    output: &mut Vec<u8>,
-) {
-    use std::ffi::{c_char, CStr};
+/// Returns `true` when `url` uses an HTTPS-equivalent scheme (`https`/`wss`,
+/// ASCII case-insensitive). Used for proxy tunneling decisions.
+///
+/// The scheme is obtained from `CURLU` (`curl_url_get CURLUPART_SCHEME`),
+/// not from string prefix checks, so parsing rules match the backend.
+pub(crate) fn is_secure_url(url: &str) -> bool {
+    let Ok(cstr) = cstring(url) else {
+        return false;
+    };
+    let Ok(handle) = CurlUrl::parse_request(&cstr) else {
+        return false;
+    };
+    let Ok(scheme) = handle.scheme() else {
+        return false;
+    };
+    scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("wss")
+}
 
-    let input = input.into();
-    if input.is_empty() {
-        return;
-    }
+/// Maps an `http(s)` URL to its `ws(s)` counterpart for WebSocket handshakes.
+///
+/// Backed by `CURLU`: the URL is parsed, the scheme is swapped with
+/// `curl_url_set CURLUPART_SCHEME`, and the result is read back with
+/// `curl_url_get CURLUPART_URL`. Returns `Err(InvalidUrl)` for non-HTTP
+/// schemes so callers don't hand-roll `replacen`/`starts_with` checks.
+#[cfg(any(feature = "async-ws", feature = "blocking-ws"))]
+fn map_http_to_ws_internal(url: &str) -> Result<String, CurlCodeContext> {
+    let cstr = cstring(url)?;
+    let mut handle = CurlUrl::parse_request(&cstr)?;
+    let scheme = handle.scheme()?;
+    let target = if scheme.eq_ignore_ascii_case("http") {
+        "ws"
+    } else if scheme.eq_ignore_ascii_case("https") {
+        "wss"
+    } else if scheme.eq_ignore_ascii_case("ws") || scheme.eq_ignore_ascii_case("wss") {
+        return handle.get_url();
+    } else {
+        return Err(invalid_ctx("map_http_to_ws: non-HTTP scheme"));
+    };
+    // `target` is a static literal without interior nul; infallible in practice.
+    let target_cstr = cstring(target)?;
+    handle.set_scheme(&target_cstr)?;
+    handle.get_url()
+}
 
-    struct CurlString(*mut c_char);
-    impl Drop for CurlString {
-        fn drop(&mut self) {
-            unsafe {
-                curl_sys::curl_free(self.0 as _);
-            }
-        }
-    }
+#[cfg(any(feature = "async-ws", feature = "blocking-ws"))]
+pub(crate) fn map_http_to_ws(url: &str) -> Result<String, NyquestError> {
+    map_invalid(map_http_to_ws_internal(url))
+}
 
-    unsafe {
-        let encoded = curl_sys::curl_easy_escape(easy, input.as_ptr() as _, input.len() as _);
-        assert!(!encoded.is_null());
-        let encoded = CurlString(encoded);
-        let mut encoded = CStr::from_ptr(encoded.0).to_bytes();
-        while let Some(idx) = memchr::memmem::find(encoded, b"%20") {
-            output.extend_from_slice(&encoded[..idx]);
-            output.push(b'+');
-            encoded = &encoded[idx + 3..];
-        }
-        output.extend_from_slice(encoded);
-    }
+pub(crate) fn form_url_encode<'s>(input: impl Into<Cow<'s, str>>, output: &mut Vec<u8>) {
+    append_form_escaped(&input.into(), output);
 }
 
 #[cfg(test)]
