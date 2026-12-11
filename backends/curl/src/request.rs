@@ -150,10 +150,9 @@ pub fn populate_request<S, C: EasyCallback, R: MimePartReader + Send + 'static>(
                 let mut buf =
                     Vec::with_capacity(fields.iter().map(|(k, v)| k.len() + v.len() + 2).sum());
                 for (name, value) in fields {
-                    let easy = raw.as_mut().raw();
-                    form_url_encode(easy, name, &mut buf);
+                    form_url_encode(name, &mut buf);
                     buf.push(b'=');
-                    form_url_encode(easy, value, &mut buf);
+                    form_url_encode(value, &mut buf);
                     buf.push(b'&');
                 }
                 raw.as_mut().set_post_fields_copy(Some(&*buf))?;

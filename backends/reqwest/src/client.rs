@@ -4,7 +4,7 @@ use std::sync::Arc;
 use http::{HeaderMap, HeaderName, HeaderValue};
 use nyquest_interface::{client::ClientOptions, Result as NyquestResult};
 use reqwest::Client;
-use url::Url;
+use reqwest::Url;
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::runtime::ManagedRuntime;

@@ -1,9 +1,11 @@
 //! Platform-backed URL handling.
 //!
 //! [`Url`] is a non-generic owned wrapper around the backend-provided
-//! [`ParsedUrl`](nyquest_interface::url::ParsedUrl) DTO. Backends stay
+//! [`ParsedUrl`](nyquest_interface::url::ParsedUrl) DTO. Backends are
 //! stateless: each parse/join call returns owned data, and the facade owns
-//! caching, port normalization helpers, query building, and formatting.
+//! the returned [`ParsedUrl`] and exposes it through user-facing helpers.
+//! Query manipulation is delegated to the backend so platform-native query
+//! APIs are used where available.
 
 use std::fmt;
 
@@ -52,6 +54,24 @@ fn global_backend_unescape(s: &str) -> crate::Result<String> {
         .get()
         .expect("No backend registered. Please find a backend crate (e.g. nyquest-preset) and call the `register` method at program startup.")
         .unescape_component(s)
+        .map_err(crate::Error::from)
+}
+
+fn global_backend_query_pairs(url: &ParsedUrl) -> Vec<(String, String)> {
+    BACKEND
+        .get()
+        .expect("No backend registered. Please find a backend crate (e.g. nyquest-preset) and call the `register` method at program startup.")
+        .query_pairs(url)
+}
+
+fn global_backend_with_query_pairs(
+    base: &ParsedUrl,
+    pairs: &[(&str, &str)],
+) -> crate::Result<ParsedUrl> {
+    BACKEND
+        .get()
+        .expect("No backend registered. Please find a backend crate (e.g. nyquest-preset) and call the `register` method at program startup.")
+        .with_query_pairs(base, pairs)
         .map_err(crate::Error::from)
 }
 
@@ -178,50 +198,74 @@ impl Url {
 
     /// Parses the query into decoded `(name, value)` pairs.
     ///
-    /// Implemented once in the facade over [`Url::query`] so all backends
-    /// share the same `+`/`%20` semantics.
+    /// Decoding follows `application/x-www-form-urlencoded`: `+` means
+    /// space and `%XX` is percent-decoded.
+    ///
+    /// # Platform differences
+    ///
+    /// Backends keep their native decoders as-is, so one backend differs:
+    /// - NSURLSession follows RFC 3986 instead: a literal `+` stays `+`
+    ///   and does **not** mean space.
+    ///
+    /// # Panics
+    ///
+    /// Panics if no backend is registered.
     pub fn query_pairs(&self) -> Vec<(String, String)> {
-        parse_query_pairs(self.inner.query.as_deref())
+        global_backend_query_pairs(&self.inner)
+    }
+
+    /// Parses the query into decoded pairs using a custom backend value.
+    ///
+    /// The same platform differences as [`Url::query_pairs`] apply,
+    /// depending on which backend value is passed.
+    pub fn query_pairs_with(&self, backend: &impl AnyUrlBackend) -> Vec<(String, String)> {
+        backend.query_pairs(&self.inner)
     }
 
     /// Returns a copy of this URL with its query replaced by `pairs`.
     ///
-    /// An empty `pairs` slice removes the query. Encoding follows
-    /// `application/x-www-form-urlencoded` (space becomes `+`).
+    /// An empty `pairs` slice removes the query. The fragment is dropped.
+    /// Encoding follows `application/x-www-form-urlencoded` (space becomes
+    /// `+`).
+    ///
+    /// # Platform differences
+    ///
+    /// Backends keep their native encoders as-is, so the exact bytes differ
+    /// per backend:
+    /// - curl (`curl_easy_escape`) and WinRT (`Uri.EscapeComponent`) follow
+    ///   RFC 3986 for `*`/`~`: `*` becomes `%2A` (form keeps `*`), and `~`
+    ///   stays unescaped (form requires `%7E`).
+    /// - NSURLSession (`NSURLQueryItem`) follows RFC 3986 for `+`/space:
+    ///   `+` stays literal (form requires `%2B`), and space becomes `%20`
+    ///   (form requires `+`).
+    ///
+    /// Values still round-trip through [`Url::query_pairs`] on the same
+    /// backend; only cross-backend byte equality of `query()` is affected.
     ///
     /// # Panics
     ///
     /// Panics if no backend is registered.
     pub fn with_query_pairs(&self, pairs: &[(&str, &str)]) -> crate::Result<Self> {
-        let query = build_query_pairs(pairs);
-        self.with_query(query.as_deref())
+        Ok(Self {
+            inner: global_backend_with_query_pairs(&self.inner, pairs)?,
+        })
     }
 
     /// Returns a copy of this URL with its query replaced by `pairs`,
     /// resolved with a custom backend value.
+    ///
+    /// The same platform differences as [`Url::with_query_pairs`] apply,
+    /// depending on which backend value is passed.
     pub fn with_query_pairs_with(
         &self,
         backend: &impl AnyUrlBackend,
         pairs: &[(&str, &str)],
     ) -> crate::Result<Self> {
-        let query = build_query_pairs(pairs);
-        self.with_query_with(backend, query.as_deref())
-    }
-
-    fn with_query(&self, query: Option<&str>) -> crate::Result<Self> {
-        let base = strip_query_fragment(&self.inner.href, self.inner.fragment.is_some());
-        let href = splice_query(base, query);
-        Self::parse(&href)
-    }
-
-    fn with_query_with(
-        &self,
-        backend: &impl AnyUrlBackend,
-        query: Option<&str>,
-    ) -> crate::Result<Self> {
-        let base = strip_query_fragment(&self.inner.href, self.inner.fragment.is_some());
-        let href = splice_query(base, query);
-        Self::parse_with(backend, &href)
+        Ok(Self {
+            inner: backend
+                .with_query_pairs(&self.inner, pairs)
+                .map_err(crate::Error::from)?,
+        })
     }
 
     /// Percent-encodes a single URL component using the global backend.
@@ -253,58 +297,6 @@ impl Url {
     }
 }
 
-fn parse_query_pairs(query: Option<&str>) -> Vec<(String, String)> {
-    let Some(query) = query else {
-        return Vec::new();
-    };
-    form_urlencoded::parse(query.as_bytes())
-        .into_owned()
-        .collect()
-}
-
-fn build_query_pairs(pairs: &[(&str, &str)]) -> Option<String> {
-    if pairs.is_empty() {
-        return None;
-    }
-    let mut ser = form_urlencoded::Serializer::new(String::new());
-    for (k, v) in pairs {
-        ser.append_pair(k, v);
-    }
-    Some(ser.finish())
-}
-
-fn strip_query_fragment(href: &str, has_fragment: bool) -> &str {
-    // `href` is backend-normalized, so `?`/`#` delimiters (if any) appear in
-    // order. Fragment presence is known from the DTO; when there is no
-    // fragment, `#` cannot appear (backends percent-encode it in path/query).
-    let without_fragment = if has_fragment {
-        match href.find('#') {
-            Some(idx) => &href[..idx],
-            None => href,
-        }
-    } else {
-        href
-    };
-    if let Some(idx) = without_fragment.find('?') {
-        &without_fragment[..idx]
-    } else {
-        without_fragment
-    }
-}
-
-fn splice_query(base: &str, query: Option<&str>) -> String {
-    match query {
-        None | Some("") => base.to_string(),
-        Some(q) => {
-            let mut out = String::with_capacity(base.len() + 1 + q.len());
-            out.push_str(base);
-            out.push('?');
-            out.push_str(q);
-            out
-        }
-    }
-}
-
 impl fmt::Display for Url {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.inner.href.fmt(f)
@@ -314,35 +306,5 @@ impl fmt::Display for Url {
 impl fmt::Debug for Url {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Url({:?})", self.inner.href)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_query_helpers() {
-        assert!(parse_query_pairs(None).is_empty());
-        assert!(parse_query_pairs(Some("")).is_empty());
-        let pairs = parse_query_pairs(Some("a=1&b=hello+world&c=%26%3D"));
-        assert_eq!(
-            pairs,
-            vec![
-                ("a".to_string(), "1".to_string()),
-                ("b".to_string(), "hello world".to_string()),
-                ("c".to_string(), "&=".to_string()),
-            ]
-        );
-        assert_eq!(build_query_pairs(&[]), None);
-        let q = build_query_pairs(&[("a", "1"), ("b", "hello world")]).unwrap();
-        assert_eq!(q, "a=1&b=hello+world");
-        assert_eq!(
-            strip_query_fragment("http://a/b?x=1#frag", true),
-            "http://a/b"
-        );
-        assert_eq!(strip_query_fragment("http://a/b?x=1", false), "http://a/b");
-        assert_eq!(splice_query("http://a/b", None), "http://a/b");
-        assert_eq!(splice_query("http://a/b", Some("x=1")), "http://a/b?x=1");
     }
 }

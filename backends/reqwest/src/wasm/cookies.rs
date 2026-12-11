@@ -1,5 +1,5 @@
 use nyquest_interface::{Cookie, Error as NyquestError, Result as NyquestResult};
-use url::Url;
+use reqwest::Url;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{CookieListItem, CookieStore, HtmlDocument};

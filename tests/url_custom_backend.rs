@@ -26,6 +26,16 @@ impl AnyUrlBackend for EchoBackend {
     fn unescape_component(&self, _s: &str) -> nyquest_interface::Result<String> {
         Ok("U".to_string())
     }
+    fn query_pairs(&self, _url: &ParsedUrl) -> Vec<(String, String)> {
+        Vec::new()
+    }
+    fn with_query_pairs(
+        &self,
+        base: &ParsedUrl,
+        _pairs: &[(&str, &str)],
+    ) -> nyquest_interface::Result<ParsedUrl> {
+        self.parse_url(&base.href)
+    }
 }
 
 #[cfg(test)]

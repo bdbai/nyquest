@@ -64,13 +64,12 @@ cookies = ["nyquest-interface/cookies"]
 multipart = ["nyquest-interface/multipart"]
 json = ["dep:serde", "dep:serde_json"]
 progress = ["nyquest-interface/progress"]
-url = ["nyquest-interface/url", "dep:form_urlencoded"]
+url = ["nyquest-interface/url"]
 
 [dependencies]
 nyquest-interface = { version = "0.5.0", path = "nyquest-interface", default-features = false }
 thiserror.workspace = true
 futures-core = { workspace = true, optional = true }
-form_urlencoded = { workspace = true, optional = true, features = ["alloc"] }
 
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }

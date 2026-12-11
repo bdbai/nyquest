@@ -4,7 +4,7 @@ use std::time::SystemTime;
 use bytes::Bytes;
 use http::HeaderValue;
 use nyquest_interface::{Cookie, Error as NyquestError, Result as NyquestResult};
-use url::Url;
+use reqwest::Url;
 
 use crate::client::ReqwestClient;
 use crate::cookie_util::{decode_cookie_value, encode_cookie_value};

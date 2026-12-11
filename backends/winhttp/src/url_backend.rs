@@ -157,23 +157,22 @@ fn split_extra(extra: &str) -> (Option<&str>, Option<&str>) {
     if extra.is_empty() {
         return (None, None);
     }
-    let (query, frag) = if let Some(rest) = extra.strip_prefix('?') {
+    if let Some(rest) = extra.strip_prefix('?') {
         if let Some(hash) = rest.find('#') {
             let q = &rest[..hash];
             let f = &rest[hash + 1..];
-            (q, f)
+            // Empty stays `Some("")` distinct from missing (`None`).
+            (Some(q), Some(f))
         } else {
-            (rest, "")
+            (Some(rest), None)
         }
     } else if let Some(rest) = extra.strip_prefix('#') {
-        ("", rest)
+        (None, Some(rest))
     } else {
-        ("", "")
-    };
-    (
-        Some(query).filter(|s| !str::is_empty(s)),
-        Some(frag).filter(|s| !str::is_empty(s)),
-    )
+        // Should not happen (`ExtraInfo` always starts with `?`/`#` when
+        // non-empty), but preserve rather than coalesce.
+        (Some(extra), None)
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -264,6 +263,39 @@ pub(crate) fn unescape_component(s: &str) -> NyquestResult<String> {
         .map_err(|_| NyquestError::InvalidUrl)
 }
 
+pub(crate) fn query_pairs(url: &ParsedUrl) -> Vec<(String, String)> {
+    // WinHTTP exposes no query decoder; decode the extracted query string.
+    let Some(query) = url.query.as_deref() else {
+        return Vec::new();
+    };
+    form_urlencoded::parse(query.as_bytes())
+        .into_owned()
+        .collect()
+}
+
+pub(crate) fn with_query_pairs(
+    base: &ParsedUrl,
+    pairs: &[(&str, &str)],
+) -> NyquestResult<ParsedUrl> {
+    // WinHTTP exposes no query setter; splice + re-crack like the facade
+    // used to. The fragment is dropped per the facade contract.
+    let query = if pairs.is_empty() {
+        None
+    } else {
+        let mut ser = form_urlencoded::Serializer::new(String::new());
+        for (k, v) in pairs {
+            ser.append_pair(k, v);
+        }
+        Some(ser.finish())
+    };
+    let href = nyquest_interface::url::splice_href_query(
+        &base.href,
+        base.fragment.is_some(),
+        query.as_deref(),
+    );
+    parse_inner(&href)
+}
+
 impl nyquest_interface::url::AnyUrlBackend for crate::WinHttpBackend {
     fn parse_url(&self, s: &str) -> NyquestResult<ParsedUrl> {
         parse_url(s)
@@ -279,5 +311,17 @@ impl nyquest_interface::url::AnyUrlBackend for crate::WinHttpBackend {
 
     fn unescape_component(&self, s: &str) -> NyquestResult<String> {
         unescape_component(s)
+    }
+
+    fn query_pairs(&self, url: &ParsedUrl) -> Vec<(String, String)> {
+        query_pairs(url)
+    }
+
+    fn with_query_pairs(
+        &self,
+        base: &ParsedUrl,
+        pairs: &[(&str, &str)],
+    ) -> NyquestResult<ParsedUrl> {
+        with_query_pairs(base, pairs)
     }
 }

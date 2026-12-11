@@ -9,7 +9,6 @@
 //! - Trailing-slash normalization of bare hosts (`http://example.com` vs
 //!   `http://example.com/`).
 //! - Case normalization of scheme/host and hex case in escapes.
-//! - Empty query vs missing query (`?` with nothing after it).
 
 mod escape;
 mod join;

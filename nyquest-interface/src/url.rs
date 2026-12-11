@@ -47,6 +47,13 @@ pub struct ParsedUrl {
 /// All fallible operations map platform failures to [`Error::InvalidUrl`] or
 /// [`Error::Io`]; component extraction itself never fails because backends
 /// return the fully populated [`ParsedUrl`] DTO.
+///
+/// Query manipulation is expressed on whole URLs rather than bare query
+/// strings because most platform APIs only manipulate query parameters on a
+/// URL object (`NSURLComponents.queryItems`, `Url::query_pairs_mut`,
+/// `Uri.QueryParsed`, `CURLUPART_QUERY`): there is no standalone
+/// query-string handle to share. Backends without native query support
+/// (WinHTTP) fall back to `form_urlencoded` on the extracted query string.
 pub trait AnyUrlBackend: Send + Sync + 'static {
     /// Parses `s` as an absolute URL.
     fn parse_url(&self, s: &str) -> Result<ParsedUrl>;
@@ -58,6 +65,34 @@ pub trait AnyUrlBackend: Send + Sync + 'static {
     fn escape_component(&self, s: &str) -> String;
     /// Reverses [`AnyUrlBackend::escape_component`].
     fn unescape_component(&self, s: &str) -> Result<String>;
+    /// Decodes the query of an already-parsed URL into pairs.
+    ///
+    /// `+` means space, `%XX` is percent-decoded, matching
+    /// `application/x-www-form-urlencoded`, except for the platform
+    /// differences noted below.
+    ///
+    /// # Platform differences
+    ///
+    /// Backends keep their native decoders as-is:
+    /// - NSURLSession (`NSURLComponents.queryItems`) follows RFC 3986: a
+    ///   literal `+` stays `+` and does **not** mean space.
+    fn query_pairs(&self, url: &ParsedUrl) -> Vec<(String, String)>;
+    /// Returns a copy of `base` with its query replaced by `pairs`.
+    ///
+    /// An empty `pairs` slice removes the query. The fragment is dropped.
+    /// Encoding follows `application/x-www-form-urlencoded` (space becomes
+    /// `+`), except for the platform differences noted below.
+    ///
+    /// # Platform differences
+    ///
+    /// Backends keep their native encoders as-is:
+    /// - curl (`curl_easy_escape`) and WinRT (`Uri.EscapeComponent`) follow
+    ///   RFC 3986 for `*`/`~`: `*` becomes `%2A` (form keeps `*`) and `~`
+    ///   stays unescaped (form requires `%7E`).
+    /// - NSURLSession (`NSURLQueryItem`) follows RFC 3986 for `+`/space:
+    ///   `+` stays literal (form requires `%2B`) and space becomes `%20`
+    ///   (form requires `+`).
+    fn with_query_pairs(&self, base: &ParsedUrl, pairs: &[(&str, &str)]) -> Result<ParsedUrl>;
 }
 
 /// Returns the well-known default port for `scheme`, if any.
@@ -95,5 +130,64 @@ pub fn parse_port_opt(s: Option<&str>) -> Result<Option<u16>> {
         None => Ok(None),
         Some("") => Ok(None),
         Some(s) => s.parse::<u16>().map(Some).map_err(|_| Error::InvalidUrl),
+    }
+}
+
+/// Replaces the query of a backend-normalized `href`, dropping the fragment.
+///
+/// `has_fragment` must reflect whether the URL carries a fragment (from the
+/// [`ParsedUrl`] DTO): when there is none, `#` cannot appear elsewhere
+/// because backends percent-encode it in path/query, so the `href` is used
+/// as-is. Shared by backends without a native query setter (WinHTTP, WinRT)
+/// so the splice logic is written once.
+///
+/// An empty query (`Some("")`) is treated like `None`: both remove the `?`.
+#[doc(hidden)]
+pub fn splice_href_query(href: &str, has_fragment: bool, query: Option<&str>) -> String {
+    // `href` is backend-normalized, so `?`/`#` delimiters (if any) appear in
+    // order.
+    let without_fragment = if has_fragment {
+        match href.find('#') {
+            Some(idx) => &href[..idx],
+            None => href,
+        }
+    } else {
+        href
+    };
+    let base = match without_fragment.find('?') {
+        Some(idx) => &without_fragment[..idx],
+        None => without_fragment,
+    };
+    match query {
+        None | Some("") => base.to_string(),
+        Some(q) => {
+            let mut out = String::with_capacity(base.len() + 1 + q.len());
+            out.push_str(base);
+            out.push('?');
+            out.push_str(q);
+            out
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_splice_href_query() {
+        assert_eq!(
+            splice_href_query("http://a/b?x=1#frag", true, None),
+            "http://a/b"
+        );
+        assert_eq!(
+            splice_href_query("http://a/b?x=1", false, Some("y=2")),
+            "http://a/b?y=2"
+        );
+        assert_eq!(splice_href_query("http://a/b", false, None), "http://a/b");
+        assert_eq!(
+            splice_href_query("http://a/b", false, Some("")),
+            "http://a/b"
+        );
     }
 }

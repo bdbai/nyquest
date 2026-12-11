@@ -85,6 +85,36 @@ fn test_parse_unknown_scheme_keeps_port() {
 }
 
 #[test]
+#[cfg(not(feature = "curl"))] // CURLU reports no query for `?` with nothing after it,
+                              // so the curl backend has to confuse empty (`Some("")`) with missing (`None`).
+fn test_parse_empty_query_distinct_from_missing() {
+    // Empty query (`?` with nothing after it) stays `Some("")` distinct from
+    // missing (`None`) instead of coalescing empty into `None`.
+    let empty = parse("http://example.com/?");
+    assert_eq!(empty.query(), Some(""));
+    let missing = parse("http://example.com/");
+    assert_eq!(missing.query(), None);
+    let empty_with_frag = parse("http://example.com/?#f");
+    assert_eq!(empty_with_frag.query(), Some(""));
+    assert_eq!(empty_with_frag.fragment(), Some("f"));
+}
+
+#[test]
+#[cfg(not(feature = "curl"))] // CURLU reports no fragment for `#` with nothing after it,
+                              // so the curl backend has to confuse empty (`Some("")`) with missing (`None`).
+fn test_parse_empty_fragment_distinct_from_missing() {
+    // Empty fragment (`#` with nothing after it) stays `Some("")` distinct
+    // from missing (`None`).
+    let empty = parse("http://example.com/#");
+    assert_eq!(empty.fragment(), Some(""));
+    let missing = parse("http://example.com/");
+    assert_eq!(missing.fragment(), None);
+    let empty_with_query = parse("http://example.com/?q=1#");
+    assert_eq!(empty_with_query.query(), Some("q=1"));
+    assert_eq!(empty_with_query.fragment(), Some(""));
+}
+
+#[test]
 fn test_parse_invalid() {
     init_backend_once();
     assert!(nyquest::Url::parse("not a url ^").is_err());

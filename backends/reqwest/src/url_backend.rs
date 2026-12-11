@@ -10,7 +10,7 @@ const UNRESERVED: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUME
     .remove(b'.')
     .remove(b'~');
 
-fn to_parsed(url: &url::Url) -> ParsedUrl {
+fn to_parsed(url: &reqwest::Url) -> ParsedUrl {
     let scheme = url.scheme().to_ascii_lowercase();
     let username = {
         let u = url.username();
@@ -39,14 +39,16 @@ fn to_parsed(url: &url::Url) -> ParsedUrl {
     }
 }
 
+fn map_invalid<T, E>(r: Result<T, E>) -> NyquestResult<T> {
+    r.map_err(|_| NyquestError::InvalidUrl)
+}
+
 pub(crate) fn parse_url(s: &str) -> NyquestResult<ParsedUrl> {
-    let url = url::Url::parse(s).map_err(|_| NyquestError::InvalidUrl)?;
-    Ok(to_parsed(&url))
+    Ok(to_parsed(&map_invalid(reqwest::Url::parse(s))?))
 }
 
 pub(crate) fn join_url(base_href: &str, relative: &str) -> NyquestResult<ParsedUrl> {
-    let base = url::Url::parse(base_href).map_err(|_| NyquestError::InvalidUrl)?;
-    let joined = base.join(relative).map_err(|_| NyquestError::InvalidUrl)?;
+    let joined = map_invalid(reqwest::Url::parse(base_href).and_then(|base| base.join(relative)))?;
     Ok(to_parsed(&joined))
 }
 
@@ -59,6 +61,32 @@ pub(crate) fn unescape_component(s: &str) -> NyquestResult<String> {
         .decode_utf8()
         .map(|s| s.into_owned())
         .map_err(|_| NyquestError::InvalidUrl)
+}
+
+pub(crate) fn query_pairs(url: &ParsedUrl) -> Vec<(String, String)> {
+    // `reqwest::Url` is re-exported from the `url` crate; its native
+    // `query_pairs` decodes `+`/`%XX` with form semantics, so no direct
+    // `form_urlencoded` dependency is needed.
+    reqwest::Url::parse(&url.href)
+        .map(|u| u.query_pairs().into_owned().collect())
+        .unwrap_or_default()
+}
+
+pub(crate) fn with_query_pairs(
+    base: &ParsedUrl,
+    pairs: &[(&str, &str)],
+) -> NyquestResult<ParsedUrl> {
+    let mut url = map_invalid(reqwest::Url::parse(&base.href))?;
+    if pairs.is_empty() {
+        // `query_pairs_mut().clear()` would leave a bare `?` (`Some("")`);
+        // `set_query(None)` removes the query entirely.
+        url.set_query(None);
+    } else {
+        url.query_pairs_mut().clear().extend_pairs(pairs);
+    }
+    // The facade contract drops the fragment when replacing the query.
+    url.set_fragment(None);
+    Ok(to_parsed(&url))
 }
 
 impl nyquest_interface::url::AnyUrlBackend for crate::ReqwestBackend {
@@ -76,5 +104,17 @@ impl nyquest_interface::url::AnyUrlBackend for crate::ReqwestBackend {
 
     fn unescape_component(&self, s: &str) -> NyquestResult<String> {
         unescape_component(s)
+    }
+
+    fn query_pairs(&self, url: &ParsedUrl) -> Vec<(String, String)> {
+        query_pairs(url)
+    }
+
+    fn with_query_pairs(
+        &self,
+        base: &ParsedUrl,
+        pairs: &[(&str, &str)],
+    ) -> NyquestResult<ParsedUrl> {
+        with_query_pairs(base, pairs)
     }
 }

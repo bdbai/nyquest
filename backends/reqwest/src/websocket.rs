@@ -1,9 +1,11 @@
 use std::borrow::Cow;
 
+use crate::request::build_url;
 use futures::StreamExt;
 use nyquest_interface::websocket::{
     WebSocketError, WebSocketInfo, WebSocketMessage, WebSocketResult,
 };
+use reqwest::Url;
 use tokio_tungstenite::{
     tungstenite::{
         protocol::{frame::coding::CloseCode, CloseFrame, Role, WebSocketConfig},
@@ -11,9 +13,6 @@ use tokio_tungstenite::{
     },
     WebSocketStream,
 };
-use url::Url;
-
-use crate::request::build_url;
 
 pub(crate) type Stream = WebSocketStream<reqwest::Upgraded>;
 pub(crate) type Sink = futures::stream::SplitSink<Stream, Message>;

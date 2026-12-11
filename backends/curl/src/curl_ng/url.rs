@@ -1,7 +1,7 @@
-use std::ffi::{c_char, c_int, CStr};
-use std::ptr::{null_mut, NonNull};
+use std::ffi::{c_char, c_int, CStr, CString};
+use std::ptr::{null, null_mut, NonNull};
 
-use crate::curl_ng::{CurlCodeContext, WithCurlCodeContext};
+use crate::curl_ng::{CurlCodeContext, CurlString, WithCurlCodeContext};
 
 pub(crate) const CURLUPART_URL: c_int = 0;
 pub(crate) const CURLUPART_SCHEME: c_int = 1;
@@ -152,6 +152,27 @@ impl CurlUrl {
         Ok(())
     }
 
+    /// Replaces the query with pre-encoded `query`, or removes it for `None`.
+    ///
+    /// `flags` is 0 so libcurl stores the content as-is: callers pass an
+    /// already-encoded query (see `append_form_escaped`). A null content
+    /// clears the part, per `curl_url_set` semantics.
+    #[cfg(feature = "url")]
+    pub fn set_query(&mut self, query: Option<&CStr>) -> Result<(), CurlCodeContext> {
+        let content = query.map_or(null(), |q| q.as_ptr());
+        unsafe { curl_url_set(self.0.as_ptr(), CURLUPART_QUERY, content, 0) }
+            .with_easy_context("curl_url_set CURLUPART_QUERY")?;
+        Ok(())
+    }
+
+    /// Removes the fragment, if any.
+    #[cfg(feature = "url")]
+    pub fn clear_fragment(&mut self) -> Result<(), CurlCodeContext> {
+        unsafe { curl_url_set(self.0.as_ptr(), CURLUPART_FRAGMENT, null(), 0) }
+            .with_easy_context("curl_url_set CURLUPART_FRAGMENT")?;
+        Ok(())
+    }
+
     /// Returns the full URL held by the handle.
     pub fn get_url(&self) -> Result<String, CurlCodeContext> {
         self.get(CURLUPART_URL, "curl_url_get CURLUPART_URL")
@@ -178,7 +199,11 @@ impl CurlUrl {
         }
     }
 
-    /// Returns an optional part, mapping missing parts to `None`.
+    /// Returns an optional part, preserving empty (`Some("")`) vs missing (`None`).
+    ///
+    /// Missing parts (non-`CURLUE_OK` or null) map to `None`; present-but-empty
+    /// parts (e.g. `?` with nothing after it) map to `Some("")` so callers can
+    /// distinguish them instead of coalescing empty into `None`.
     #[cfg(feature = "url")]
     pub fn get_optional(
         &self,
@@ -193,18 +218,11 @@ impl CurlUrl {
         if value.is_null() {
             return Ok(None);
         }
-        struct CurlString(*mut c_char);
-        impl Drop for CurlString {
-            fn drop(&mut self) {
-                unsafe { curl_sys::curl_free(self.0 as _) };
-            }
-        }
-        let value = CurlString(value);
-        let value = unsafe { CStr::from_ptr(value.0) };
-        let s = value.to_string_lossy().into_owned();
-        if s.is_empty() {
+        let value = unsafe { CurlString::from_raw(value) };
+        let Some(value) = value else {
             return Ok(None);
-        }
+        };
+        let s = value.as_cstr().to_string_lossy().into_owned();
         // Silence unused-context warning in release; context is for debugging.
         let _ = context;
         Ok(Some(s))
@@ -244,15 +262,13 @@ impl CurlUrl {
                 .with_easy_context(context)
                 .unwrap_err());
         }
-        struct CurlString(*mut c_char);
-        impl Drop for CurlString {
-            fn drop(&mut self) {
-                unsafe { curl_sys::curl_free(self.0 as _) };
-            }
-        }
-        let value = CurlString(value);
-        let value = unsafe { CStr::from_ptr(value.0) };
-        Ok(value.to_string_lossy().into_owned())
+        let value = unsafe { CurlString::from_raw(value) };
+        let Some(value) = value else {
+            return Err(CURLUE_MALFORMED_INPUT
+                .with_easy_context(context)
+                .unwrap_err());
+        };
+        Ok(value.as_cstr().to_string_lossy().into_owned())
     }
 
     /// Returns the scheme of the URL, e.g. `https`.
@@ -304,4 +320,20 @@ impl CurlUrl {
     pub fn path(&self) -> Result<String, CurlCodeContext> {
         self.get(CURLUPART_PATH, "curl_url_get CURLUPART_PATH")
     }
+}
+
+/// Fabricates a URL-API error for failures that carry no libcurl code
+/// (interior NUL bytes, unparsable ports).
+///
+/// Shared by the request-path (`url`) and `url`-feature (`url_backend`)
+/// helpers so the `map_err` closure is written once.
+pub(crate) fn invalid_ctx(context: &'static str) -> CurlCodeContext {
+    CURLUE_MALFORMED_INPUT
+        .with_easy_context(context)
+        .unwrap_err()
+}
+
+/// `CString::new` with URL-API error mapping.
+pub(crate) fn cstring(s: &str) -> Result<CString, CurlCodeContext> {
+    CString::new(s).map_err(|_| invalid_ctx("CString::new"))
 }

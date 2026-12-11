@@ -2,14 +2,20 @@
 
 use nyquest_interface::url::{normalize_port, ParsedUrl};
 use nyquest_interface::{Error as NyquestError, Result as NyquestResult};
-use objc2_foundation::{NSCharacterSet, NSMutableCharacterSet, NSString, NSURL};
+use objc2::rc::Retained;
+use objc2_foundation::{
+    NSArray, NSCharacterSet, NSMutableCharacterSet, NSString, NSURLComponents, NSURLQueryItem,
+    NSURL,
+};
 
 fn ns_to_string(s: &objc2_foundation::NSString) -> String {
     s.to_string()
 }
 
 fn opt_ns(s: Option<objc2::rc::Retained<NSString>>) -> Option<String> {
-    s.map(|v| ns_to_string(&v)).filter(|s| !s.is_empty())
+    // Preserve empty (`Some("")`) vs missing (`None`); callers for
+    // href/scheme/host filter empties separately since empty there is invalid.
+    s.map(|v| ns_to_string(&v))
 }
 
 fn to_parsed(url: &NSURL) -> NyquestResult<ParsedUrl> {
@@ -46,7 +52,6 @@ fn to_parsed(url: &NSURL) -> NyquestResult<ParsedUrl> {
         password,
         host,
         port,
-        path,
         query,
         fragment,
     })
@@ -97,6 +102,62 @@ pub(crate) fn unescape_component(s: &str) -> NyquestResult<String> {
         .ok_or(NyquestError::InvalidUrl)
 }
 
+pub(crate) fn query_pairs(url: &ParsedUrl) -> Vec<(String, String)> {
+    // Native `NSURLComponents.queryItems` is kept as-is (no `form_urlencoded`
+    // dependency). Known divergence from form semantics, documented on
+    // `AnyUrlBackend`: RFC 3986 leaves `+` literal (it does not mean space)
+    // and encodes space as `%20`, so `+`/space handling differs from the
+    // other backends.
+    let components = NSURLComponents::componentsWithString(&NSString::from_str(&url.href));
+    let Some(components) = components else {
+        return Vec::new();
+    };
+    // `to_vec` (unlike `iter`) needs no extra crate feature.
+    let items: Vec<Retained<NSURLQueryItem>> = components
+        .queryItems()
+        .map(|array| array.to_vec())
+        .unwrap_or_default();
+    items
+        .into_iter()
+        .map(|item| {
+            let name = ns_to_string(&item.name());
+            // A pair without `=` carries a nil value.
+            let value = item.value().map(|v| ns_to_string(&v)).unwrap_or_default();
+            (name, value)
+        })
+        .collect()
+}
+
+pub(crate) fn with_query_pairs(
+    base: &ParsedUrl,
+    pairs: &[(&str, &str)],
+) -> NyquestResult<ParsedUrl> {
+    let components = NSURLComponents::componentsWithString(&NSString::from_str(&base.href))
+        .ok_or(NyquestError::InvalidUrl)?;
+    if pairs.is_empty() {
+        components.setQueryItems(None);
+    } else {
+        // Native `queryItemWithName:value:` is kept as-is. Known divergence
+        // from form semantics, documented on `AnyUrlBackend`: `+` stays
+        // literal (form requires `%2B`) and space becomes `%20` (form
+        // requires `+`).
+        let items: Vec<Retained<NSURLQueryItem>> = pairs
+            .iter()
+            .map(|(k, v)| {
+                NSURLQueryItem::queryItemWithName_value(
+                    &NSString::from_str(k),
+                    Some(&NSString::from_str(v)),
+                )
+            })
+            .collect();
+        components.setQueryItems(Some(&NSArray::from_retained_slice(&items)));
+    }
+    // The facade contract drops the fragment when replacing the query.
+    components.setFragment(None);
+    let url = components.URL().ok_or(NyquestError::InvalidUrl)?;
+    to_parsed(&url)
+}
+
 impl nyquest_interface::url::AnyUrlBackend for crate::NSUrlSessionBackend {
     fn parse_url(&self, s: &str) -> NyquestResult<ParsedUrl> {
         parse_url(s)
@@ -112,5 +173,17 @@ impl nyquest_interface::url::AnyUrlBackend for crate::NSUrlSessionBackend {
 
     fn unescape_component(&self, s: &str) -> NyquestResult<String> {
         unescape_component(s)
+    }
+
+    fn query_pairs(&self, url: &ParsedUrl) -> Vec<(String, String)> {
+        query_pairs(url)
+    }
+
+    fn with_query_pairs(
+        &self,
+        base: &ParsedUrl,
+        pairs: &[(&str, &str)],
+    ) -> NyquestResult<ParsedUrl> {
+        with_query_pairs(base, pairs)
     }
 }

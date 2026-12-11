@@ -5,33 +5,38 @@ use nyquest_interface::{Cookie, Error as NyquestError, Result as NyquestResult};
 
 use crate::curl_ng::cookie::with_share_easy;
 use crate::curl_ng::easy::Share;
-use crate::curl_ng::url::CurlUrl;
+use crate::curl_ng::url::{cstring, CurlUrl};
+use crate::curl_ng::CurlCodeContext;
+use crate::url::map_invalid;
+
+fn cookie_host_path_secure(url_str: &str) -> Result<(String, String, bool), CurlCodeContext> {
+    let url_cstr = cstring(url_str)?;
+    let url = CurlUrl::parse(&url_cstr)?;
+    let host = url.host()?;
+    let path = url.path()?;
+    let is_secure = url
+        .scheme()
+        .is_ok_and(|scheme| scheme.eq_ignore_ascii_case("https"));
+    Ok((host, path, is_secure))
+}
 
 pub(crate) fn add_cookie(share: &Share, name: &str, value: &str, url: &str) -> NyquestResult<()> {
-    let url_cstr = CString::new(url).map_err(|_| NyquestError::InvalidUrl)?;
-    let url = CurlUrl::parse(&url_cstr).map_err(|_| NyquestError::InvalidUrl)?;
-    let host = url.host().map_err(|_| NyquestError::InvalidUrl)?;
-    let url_path = url.path().map_err(|_| NyquestError::InvalidUrl)?;
+    let (host, url_path, _) = map_invalid(cookie_host_path_secure(url))?;
     let path = default_cookie_path(&url_path);
     // Use the Netscape format with `FALSE` for host-only cookies so that
     // single-label hosts like `localhost.` are accepted. A `Set-Cookie:` line
     // with an explicit `Domain` attribute is rejected by libcurl for such
     // hosts, while server `Set-Cookie` responses (host-only) work fine.
     let cookie = format!("{host}\tFALSE\t{path}\tFALSE\t0\t{name}\t{value}");
-    let cookie = CString::new(cookie).map_err(|_| NyquestError::InvalidUrl)?;
+    let cookie = map_invalid(cstring(&cookie))?;
 
     with_share_easy(share, |easy| easy.set_cookielist(&cookie))?;
     Ok(())
 }
 
 pub(crate) fn get_cookies_for(share: &Share, url: &str) -> NyquestResult<Vec<Cookie>> {
-    let url_cstr = CString::new(url).map_err(|_| NyquestError::InvalidUrl)?;
-    let url = CurlUrl::parse(&url_cstr).map_err(|_| NyquestError::InvalidUrl)?;
-    let request_host = url.host().map_err(|_| NyquestError::InvalidUrl)?;
-    let request_path = url.path().map_err(|_| NyquestError::InvalidUrl)?;
-    let request_is_secure = url
-        .scheme()
-        .is_ok_and(|scheme| scheme.eq_ignore_ascii_case("https"));
+    let (request_host, request_path, request_is_secure) =
+        map_invalid(cookie_host_path_secure(url))?;
     let now = SystemTime::now();
 
     with_share_easy(share, |easy| {
