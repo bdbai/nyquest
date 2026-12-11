@@ -1,12 +1,12 @@
 //! WebSocket support.
 //!
 //! This module contains the common WebSocket types shared by the
-//! [`async`](crate::r#async) and [`blocking`](crate::blocking) clients:
+//! [`async`](crate::async) and [`blocking`](crate::blocking) clients:
 //! [`WebSocketMessage`], [`WebSocketError`], [`WebSocketInfo`] and
 //! [`WebSocketResult`].
 //!
 //! The connections themselves live with the client flavors:
-//! [`r#async::WebSocket`](crate::async::WebSocket) and
+//! [`async::WebSocket`](crate::async::WebSocket) and
 //! [`blocking::WebSocket`](crate::blocking::WebSocket).
 
 use thiserror::Error;
