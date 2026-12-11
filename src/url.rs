@@ -134,7 +134,8 @@ impl Url {
     /// # Panics
     ///
     /// Panics if no backend is registered.
-    pub fn parse(s: &str) -> crate::Result<Self> {
+    pub fn parse(s: impl AsRef<str>) -> crate::Result<Self> {
+        let s = s.as_ref();
         reject_nul(s)?;
         Ok(Self {
             inner: global_backend_parse(s)?,
@@ -145,7 +146,8 @@ impl Url {
     ///
     /// This mirrors [`crate::ClientBuilder::custom_backend`]: the backend
     /// value is used only for this call and no global state is touched.
-    pub fn parse_with(backend: &impl AnyUrlBackend, s: &str) -> crate::Result<Self> {
+    pub fn parse_with(backend: &impl AnyUrlBackend, s: impl AsRef<str>) -> crate::Result<Self> {
+        let s = s.as_ref();
         reject_nul(s)?;
         Ok(Self {
             inner: backend.parse_url(s).map_err(crate::Error::from)?,
@@ -159,7 +161,8 @@ impl Url {
     /// # Panics
     ///
     /// Panics if no backend is registered.
-    pub fn join(&self, relative: &str) -> crate::Result<Self> {
+    pub fn join(&self, relative: impl AsRef<str>) -> crate::Result<Self> {
+        let relative = relative.as_ref();
         reject_nul(relative)?;
         Ok(Self {
             inner: global_backend_join(&self.inner.href, relative)?,
@@ -167,7 +170,12 @@ impl Url {
     }
 
     /// Resolves `relative` against this URL using a custom backend value.
-    pub fn join_with(&self, backend: &impl AnyUrlBackend, relative: &str) -> crate::Result<Self> {
+    pub fn join_with(
+        &self,
+        backend: &impl AnyUrlBackend,
+        relative: impl AsRef<str>,
+    ) -> crate::Result<Self> {
+        let relative = relative.as_ref();
         reject_nul(relative)?;
         Ok(Self {
             inner: backend
@@ -177,31 +185,37 @@ impl Url {
     }
 
     /// Returns the normalized serialization of this URL.
+    #[inline]
     pub fn href(&self) -> &str {
         &self.inner.href
     }
 
     /// Returns the normalized serialization of this URL.
+    #[inline]
     pub fn as_str(&self) -> &str {
         &self.inner.href
     }
 
     /// Returns the lowercased scheme without trailing `:`, e.g. `https`.
+    #[inline]
     pub fn scheme(&self) -> &str {
         &self.inner.scheme
     }
 
     /// Returns the username in userinfo, if present.
+    #[inline]
     pub fn username(&self) -> Option<&str> {
         self.inner.username.as_deref()
     }
 
     /// Returns the password in userinfo, if present.
+    #[inline]
     pub fn password(&self) -> Option<&str> {
         self.inner.password.as_deref()
     }
 
     /// Returns the host without port or brackets.
+    #[inline]
     pub fn host(&self) -> &str {
         &self.inner.host
     }
@@ -210,11 +224,13 @@ impl Url {
     ///
     /// `None` means the port was missing or equaled the well-known default
     /// for the scheme. Use [`Url::port_or_known_default`] for dialing.
+    #[inline]
     pub fn port(&self) -> Option<u16> {
         self.inner.port
     }
 
     /// Returns the effective port, falling back to the well-known default.
+    #[inline]
     pub fn port_or_known_default(&self) -> Option<u16> {
         self.inner
             .port
@@ -223,21 +239,25 @@ impl Url {
 
     /// Returns `true` when the URL carries no explicit port or the explicit
     /// port equals the well-known default for the scheme.
+    #[inline]
     pub fn is_default_port(&self) -> bool {
         self.inner.port.is_none()
     }
 
     /// Returns the path component (may be empty when the backend has no path notion).
+    #[inline]
     pub fn path(&self) -> &str {
         &self.inner.path
     }
 
     /// Returns the query without leading `?`, if present.
+    #[inline]
     pub fn query(&self) -> Option<&str> {
         self.inner.query.as_deref()
     }
 
     /// Returns the fragment without leading `#`, if present.
+    #[inline]
     pub fn fragment(&self) -> Option<&str> {
         self.inner.fragment.as_deref()
     }
@@ -256,6 +276,7 @@ impl Url {
     /// # Panics
     ///
     /// Panics if no backend is registered.
+    #[inline]
     pub fn query_pairs(&self) -> Vec<(String, String)> {
         global_backend_query_pairs(&self.inner)
     }
@@ -345,6 +366,7 @@ impl Url {
     /// # Panics
     ///
     /// Panics if no backend is registered.
+    #[inline]
     pub fn without_query(&self) -> crate::Result<Self> {
         Ok(Self {
             inner: global_backend_with_query_pairs(&self.inner, &[])?,
@@ -391,13 +413,13 @@ impl Url {
     /// # Panics
     ///
     /// Panics if no backend is registered.
-    pub fn escape(s: &str) -> String {
-        global_backend_escape(s)
+    pub fn escape(s: impl AsRef<str>) -> String {
+        global_backend_escape(s.as_ref())
     }
 
     /// Percent-encodes a single URL component using a custom backend value.
-    pub fn escape_with(backend: &impl AnyUrlBackend, s: &str) -> String {
-        backend.escape_component(s)
+    pub fn escape_with(backend: &impl AnyUrlBackend, s: impl AsRef<str>) -> String {
+        backend.escape_component(s.as_ref())
     }
 
     /// Reverses [`Url::escape`] using the global backend.
@@ -405,13 +427,18 @@ impl Url {
     /// # Panics
     ///
     /// Panics if no backend is registered.
-    pub fn unescape(s: &str) -> crate::Result<String> {
-        global_backend_unescape(s)
+    pub fn unescape(s: impl AsRef<str>) -> crate::Result<String> {
+        global_backend_unescape(s.as_ref())
     }
 
     /// Reverses [`Url::escape_with`] using a custom backend value.
-    pub fn unescape_with(backend: &impl AnyUrlBackend, s: &str) -> crate::Result<String> {
-        backend.unescape_component(s).map_err(crate::Error::from)
+    pub fn unescape_with(
+        backend: &impl AnyUrlBackend,
+        s: impl AsRef<str>,
+    ) -> crate::Result<String> {
+        backend
+            .unescape_component(s.as_ref())
+            .map_err(crate::Error::from)
     }
 }
 

@@ -64,7 +64,6 @@ impl<Backend> ClientBuilder<Backend> {
     }
 
     /// Instructs the backend to bypass cache.
-    #[inline]
     pub fn no_caching(mut self) -> Self {
         self.options.caching_behavior = CachingBehavior::Disabled;
         self
@@ -73,7 +72,6 @@ impl<Backend> ClientBuilder<Backend> {
     /// Instructs the backend to bypass preset proxies.
     ///
     /// This overrides the [`Self::custom_proxy`] setting.
-    #[inline]
     pub fn no_proxy(mut self) -> Self {
         self.options.proxy_options = ProxyOptions::None;
         self
@@ -87,7 +85,6 @@ impl<Backend> ClientBuilder<Backend> {
     ///
     /// The backend may ignore the custom proxy settings if the underlying implementation does not
     /// support them (e.g., WinRT backend) or if the proxy configuration is invalid.
-    #[inline]
     pub fn custom_proxy(mut self, proxy: impl super::proxy::IntoProxyOptions) -> Self {
         self.options.proxy_options = proxy.into_proxy_options();
         self
@@ -101,14 +98,12 @@ impl<Backend> ClientBuilder<Backend> {
     /// feature is enabled. The `cookies` feature only adds APIs for inspecting the stored cookies
     /// (e.g., `Client::get_cookies_for`); it does not control whether cookies are kept between
     /// requests.
-    #[inline]
     pub fn no_cookies(mut self) -> Self {
         self.options.use_cookies = false;
         self
     }
 
     /// Instructs the backend to not follow 3xx redirects.
-    #[inline]
     pub fn no_redirects(mut self) -> Self {
         self.options.follow_redirects = false;
         self
@@ -120,7 +115,6 @@ impl<Backend> ClientBuilder<Backend> {
     ///
     /// The limit applies to `response.bytes()`, `response.text()`, and each received
     /// WebSocket message. Streaming HTTP bodies are not affected.
-    #[inline]
     pub fn max_response_buffer_size(mut self, size: u64) -> Self {
         self.options.max_response_buffer_size = Some(size);
         self
@@ -131,7 +125,6 @@ impl<Backend> ClientBuilder<Backend> {
     /// # Note
     ///
     /// The precision of the timeout is implementation defined.
-    #[inline]
     pub fn request_timeout(mut self, timeout: Duration) -> Self {
         self.options.request_timeout = Some(timeout);
         self
@@ -144,7 +137,6 @@ impl<Backend> ClientBuilder<Backend> {
     /// SSL server certificate errors should only be ignored in advanced scenarios. Disregarding
     /// server certificate errors may result in the loss of privacy or integrity of the content
     /// passed over the SSL session.
-    #[inline]
     pub fn dangerously_ignore_certificate_errors(mut self) -> Self {
         self.options.ignore_certificate_errors = true;
         self

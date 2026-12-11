@@ -44,6 +44,7 @@ impl ClientBuilder {
     /// # Panic
     ///
     /// Panics if no backend is registered.
+    #[inline]
     pub async fn build_async(self) -> crate::Result<AsyncClient> {
         Ok(AsyncClient {
             client: BACKEND
@@ -57,6 +58,7 @@ impl ClientBuilder {
 
 impl AsyncClient {
     /// Sends a request to the server and returns the response.
+    #[inline]
     pub async fn request(&self, req: super::Request) -> crate::Result<Response> {
         let res = self.client.request(req.inner).await?;
         Ok(res.into())
