@@ -1,11 +1,23 @@
 //! Platform-backed URL handling.
 //!
-//! [`Url`] is a non-generic owned wrapper around the backend-provided
-//! [`ParsedUrl`](nyquest_interface::url::ParsedUrl) DTO. Backends are
-//! stateless: each parse/join call returns owned data, and the facade owns
-//! the returned [`ParsedUrl`] and exposes it through user-facing helpers.
-//! Query manipulation is delegated to the backend so platform-native query
-//! APIs are used where available.
+//! [`Url`] is a generic owned wrapper around the backend-provided
+//! [`ParsedUrl`](nyquest_interface::url::ParsedUrl) DTO. The single type
+//! parameter `B` is the stored backend handle, defaulting to
+//! [`GlobalBackend`](crate::GlobalBackend), which resolves to the globally
+//! registered backend on each use. Custom backends are held the same way
+//! [`crate::ClientBuilder::custom_backend`] holds them: typically by reference
+//! (e.g. `&MyBackend`), or by a smart pointer such as `Box`/`Arc`.
+//!
+//! Handles work through [`AnyUrlBackend`](nyquest_interface::url::AnyUrlBackend):
+//! it is blanket-implemented for every `T: Deref` whose target implements it
+//! (with `?Sized` targets supported, so `Box<dyn AnyUrlBackend>` works too),
+//! and [`GlobalBackend`](crate::GlobalBackend) implements it by resolving the
+//! global backend on each call.
+//!
+//! Backends are stateless: each parse/join call returns owned data, and the
+//! facade owns the returned [`ParsedUrl`] and exposes it through user-facing
+//! helpers. Query manipulation is delegated to the stored backend so
+//! platform-native query APIs are used where available.
 
 use std::borrow::Cow;
 use std::fmt;
@@ -13,67 +25,52 @@ use std::fmt;
 use nyquest_interface::register::BACKEND;
 use nyquest_interface::url::{AnyUrlBackend, ParsedUrl};
 
-/// A parsed URL backed by the registered platform backend.
+use crate::GlobalBackend;
+
+/// A parsed URL backed by a URL-capable backend.
 ///
-/// The inner representation is plain owned strings, so `Url` is cheap to
-/// clone and safe to share across threads. Formatting never touches native
-/// handles: [`Display`](std::fmt::Display) writes the normalized `href`.
-#[derive(Clone, PartialEq, Eq)]
-pub struct Url {
+/// The default `Url` (i.e. `Url<GlobalBackend>`) uses the globally registered
+/// backend, resolved on each call. Use [`Url::parse_with_backend`] to parse
+/// with a custom backend value instead; the returned value stores that handle
+/// and reuses it for subsequent [`Url::join`]/query operations, mirroring
+/// [`ClientBuilder::custom_backend`](crate::ClientBuilder::custom_backend).
+/// [`Url::use_backend`] swaps the stored handle while keeping the parsed
+/// data, including switching back to the global backend with
+/// [`GlobalBackend`](crate::GlobalBackend).
+///
+/// The type parameter `B` is the stored backend handle (defaults to
+/// [`GlobalBackend`](crate::GlobalBackend)). Any `B: AnyUrlBackend` works:
+/// thanks to the blanket [`Deref`](std::ops::Deref) forwarding impl on
+/// [`AnyUrlBackend`](nyquest_interface::url::AnyUrlBackend), reference-like
+/// handles such as `&T`, `Box<T>` or `Arc<T>` (and trait objects like
+/// `Box<dyn AnyUrlBackend>`) implement it automatically, so callers normally
+/// don't annotate `B`. Instance operations that return a new `Url` require
+/// `B: Clone` to carry the handle over.
+///
+/// The inner representation is plain owned strings plus the handle, so a
+/// `Url` with a reference handle (or the zero-sized [`GlobalBackend`]) is
+/// cheap to clone and safe to share across threads for `Send + Sync`
+/// backends. Formatting never touches native handles:
+/// [`Display`](std::fmt::Display) writes the normalized `href`.
+///
+/// Equality compares the parsed URL value only; the stored backend handle is
+/// ignored.
+#[derive(Clone)]
+pub struct Url<B = GlobalBackend> {
     inner: ParsedUrl,
+    backend: B,
 }
+
+impl<B> PartialEq for Url<B> {
+    fn eq(&self, other: &Self) -> bool {
+        self.inner == other.inner
+    }
+}
+
+impl<B> Eq for Url<B> {}
 
 fn known_default_port(scheme: &str) -> Option<u16> {
     nyquest_interface::url::known_default_port(scheme)
-}
-
-fn global_backend_parse(s: &str) -> crate::Result<ParsedUrl> {
-    BACKEND
-        .get()
-        .expect("No backend registered. Please find a backend crate (e.g. nyquest-preset) and call the `register` method at program startup.")
-        .parse_url(s)
-        .map_err(crate::Error::from)
-}
-
-fn global_backend_join(base_href: &str, relative: &str) -> crate::Result<ParsedUrl> {
-    BACKEND
-        .get()
-        .expect("No backend registered. Please find a backend crate (e.g. nyquest-preset) and call the `register` method at program startup.")
-        .join_url(base_href, relative)
-        .map_err(crate::Error::from)
-}
-
-fn global_backend_escape(s: &str) -> String {
-    BACKEND
-        .get()
-        .expect("No backend registered. Please find a backend crate (e.g. nyquest-preset) and call the `register` method at program startup.")
-        .escape_component(s)
-}
-
-fn global_backend_unescape(s: &str) -> crate::Result<String> {
-    BACKEND
-        .get()
-        .expect("No backend registered. Please find a backend crate (e.g. nyquest-preset) and call the `register` method at program startup.")
-        .unescape_component(s)
-        .map_err(crate::Error::from)
-}
-
-fn global_backend_query_pairs(url: &ParsedUrl) -> Vec<(String, String)> {
-    BACKEND
-        .get()
-        .expect("No backend registered. Please find a backend crate (e.g. nyquest-preset) and call the `register` method at program startup.")
-        .query_pairs(url)
-}
-
-fn global_backend_with_query_pairs(
-    base: &ParsedUrl,
-    pairs: &[(Cow<'_, str>, Cow<'_, str>)],
-) -> crate::Result<ParsedUrl> {
-    BACKEND
-        .get()
-        .expect("No backend registered. Please find a backend crate (e.g. nyquest-preset) and call the `register` method at program startup.")
-        .with_query_pairs(base, pairs)
-        .map_err(crate::Error::from)
 }
 
 fn reject_nul(s: &str) -> crate::Result<()> {
@@ -128,94 +125,77 @@ where
     }
 }
 
-impl Url {
-    /// Parses `s` as an absolute URL using the globally registered backend.
+impl<B> Url<B> {
+    /// Swaps the backend handle used for subsequent operations on this value.
     ///
-    /// # Panics
+    /// The parsed data is kept as-is; only the handle used by [`Url::join`],
+    /// [`Url::query_pairs`], [`Url::with_query_pairs`] and
+    /// [`Url::without_query`] changes. The new handle can be any
+    /// [`AnyUrlBackend`](nyquest_interface::url::AnyUrlBackend) value, so
+    /// `url.use_backend(&other)` just works, as does switching back to the
+    /// global backend with [`GlobalBackend`](crate::GlobalBackend):
     ///
-    /// Panics if no backend is registered.
-    pub fn parse(s: impl AsRef<str>) -> crate::Result<Self> {
-        let s = s.as_ref();
-        reject_nul(s)?;
-        Ok(Self {
-            inner: global_backend_parse(s)?,
-        })
-    }
-
-    /// Parses `s` as an absolute URL using a custom backend value.
-    ///
-    /// This mirrors [`crate::ClientBuilder::custom_backend`]: the backend
-    /// value is used only for this call and no global state is touched.
-    pub fn parse_with(backend: &impl AnyUrlBackend, s: impl AsRef<str>) -> crate::Result<Self> {
-        let s = s.as_ref();
-        reject_nul(s)?;
-        Ok(Self {
-            inner: backend.parse_url(s).map_err(crate::Error::from)?,
-        })
-    }
-
-    /// Resolves `relative` against this URL using the globally registered backend.
-    ///
-    /// When `relative` is absolute, it replaces the base (RFC 3986).
-    ///
-    /// # Panics
-    ///
-    /// Panics if no backend is registered.
-    pub fn join(&self, relative: impl AsRef<str>) -> crate::Result<Self> {
-        let relative = relative.as_ref();
-        reject_nul(relative)?;
-        Ok(Self {
-            inner: global_backend_join(&self.inner.href, relative)?,
-        })
-    }
-
-    /// Resolves `relative` against this URL using a custom backend value.
-    pub fn join_with(
-        &self,
-        backend: &impl AnyUrlBackend,
-        relative: impl AsRef<str>,
-    ) -> crate::Result<Self> {
-        let relative = relative.as_ref();
-        reject_nul(relative)?;
-        Ok(Self {
-            inner: backend
-                .join_url(&self.inner.href, relative)
-                .map_err(crate::Error::from)?,
-        })
+    /// ```
+    /// # use std::borrow::Cow;
+    /// # use nyquest::{GlobalBackend, Url};
+    /// # use nyquest_interface::url::{AnyUrlBackend, ParsedUrl};
+    /// # #[derive(Debug, Clone, Default)]
+    /// # struct DocBackend;
+    /// # impl AnyUrlBackend for DocBackend {
+    /// #     fn parse_url(&self, s: &str) -> nyquest_interface::Result<ParsedUrl> {
+    /// #         Ok(ParsedUrl { href: s.into(), scheme: "https".into(), username: None, password: None, host: "example.com".into(), port: None, path: "/".into(), query: None, fragment: None })
+    /// #     }
+    /// #     fn join_url(&self, base_href: &str, relative: &str) -> nyquest_interface::Result<ParsedUrl> {
+    /// #         self.parse_url(&format!("{base_href}{relative}"))
+    /// #     }
+    /// #     fn escape_component(&self, s: &str) -> String { s.into() }
+    /// #     fn unescape_component(&self, s: &str) -> nyquest_interface::Result<String> { Ok(s.into()) }
+    /// #     fn query_pairs(&self, _url: &ParsedUrl) -> Vec<(String, String)> { Vec::new() }
+    /// #     fn with_query_pairs(&self, base: &ParsedUrl, _pairs: &[(Cow<'_, str>, Cow<'_, str>)]) -> nyquest_interface::Result<ParsedUrl> { Ok(base.clone()) }
+    /// # }
+    /// # fn main() -> nyquest::Result<()> {
+    /// let backend = DocBackend;
+    /// let url = Url::parse_with_backend(&backend, "https://example.com/")?;
+    /// let custom = url.use_backend(&backend);
+    /// let joined = custom.join("path")?;
+    /// assert_eq!(joined.as_str(), "https://example.com/path");
+    /// let _global = joined.use_backend(GlobalBackend);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn use_backend<C>(self, backend: C) -> Url<C> {
+        Url {
+            inner: self.inner,
+            backend,
+        }
     }
 
     /// Returns the normalized serialization of this URL.
-    #[inline]
     pub fn href(&self) -> &str {
         &self.inner.href
     }
 
     /// Returns the normalized serialization of this URL.
-    #[inline]
     pub fn as_str(&self) -> &str {
         &self.inner.href
     }
 
     /// Returns the lowercased scheme without trailing `:`, e.g. `https`.
-    #[inline]
     pub fn scheme(&self) -> &str {
         &self.inner.scheme
     }
 
     /// Returns the username in userinfo, if present.
-    #[inline]
     pub fn username(&self) -> Option<&str> {
         self.inner.username.as_deref()
     }
 
     /// Returns the password in userinfo, if present.
-    #[inline]
     pub fn password(&self) -> Option<&str> {
         self.inner.password.as_deref()
     }
 
     /// Returns the host without port or brackets.
-    #[inline]
     pub fn host(&self) -> &str {
         &self.inner.host
     }
@@ -224,13 +204,11 @@ impl Url {
     ///
     /// `None` means the port was missing or equaled the well-known default
     /// for the scheme. Use [`Url::port_or_known_default`] for dialing.
-    #[inline]
     pub fn port(&self) -> Option<u16> {
         self.inner.port
     }
 
     /// Returns the effective port, falling back to the well-known default.
-    #[inline]
     pub fn port_or_known_default(&self) -> Option<u16> {
         self.inner
             .port
@@ -239,30 +217,150 @@ impl Url {
 
     /// Returns `true` when the URL carries no explicit port or the explicit
     /// port equals the well-known default for the scheme.
-    #[inline]
     pub fn is_default_port(&self) -> bool {
         self.inner.port.is_none()
     }
 
     /// Returns the path component (may be empty when the backend has no path notion).
-    #[inline]
     pub fn path(&self) -> &str {
         &self.inner.path
     }
 
     /// Returns the query without leading `?`, if present.
-    #[inline]
     pub fn query(&self) -> Option<&str> {
         self.inner.query.as_deref()
     }
 
     /// Returns the fragment without leading `#`, if present.
-    #[inline]
     pub fn fragment(&self) -> Option<&str> {
         self.inner.fragment.as_deref()
     }
+}
 
-    /// Parses the query into decoded `(name, value)` pairs.
+impl GlobalBackend {
+    fn get_as_url() -> &'static dyn AnyUrlBackend {
+        BACKEND
+            .get()
+            .expect("No backend registered. Please find a backend crate (e.g. nyquest-preset) and call the `register` method at program startup.")
+            .as_ref()
+    }
+}
+
+impl AnyUrlBackend for GlobalBackend {
+    fn parse_url(&self, s: &str) -> nyquest_interface::Result<ParsedUrl> {
+        Self::get_as_url().parse_url(s)
+    }
+    fn join_url(&self, base_href: &str, relative: &str) -> nyquest_interface::Result<ParsedUrl> {
+        Self::get_as_url().join_url(base_href, relative)
+    }
+    fn escape_component(&self, s: &str) -> String {
+        Self::get_as_url().escape_component(s)
+    }
+    fn unescape_component(&self, s: &str) -> nyquest_interface::Result<String> {
+        Self::get_as_url().unescape_component(s)
+    }
+    fn query_pairs(&self, url: &ParsedUrl) -> Vec<(String, String)> {
+        Self::get_as_url().query_pairs(url)
+    }
+    fn with_query_pairs(
+        &self,
+        base: &ParsedUrl,
+        pairs: &[(Cow<'_, str>, Cow<'_, str>)],
+    ) -> nyquest_interface::Result<ParsedUrl> {
+        Self::get_as_url().with_query_pairs(base, pairs)
+    }
+}
+
+impl Url {
+    /// Parses `s` as an absolute URL using the globally registered backend.
+    ///
+    /// This is the constructor for the default `Url`
+    /// (`Url<GlobalBackend>`). For a custom backend
+    /// value, use [`Url::parse_with_backend`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if no backend is registered.
+    pub fn parse(s: impl AsRef<str>) -> crate::Result<Self> {
+        Self::parse_with_backend(GlobalBackend, s)
+    }
+
+    /// Percent-encodes a single URL component using the global backend.
+    ///
+    /// For a custom backend value, use [`Url::escape_with_backend`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if no backend is registered when using the global backend.
+    pub fn escape(s: impl AsRef<str>) -> String {
+        Self::escape_with_backend(GlobalBackend, s)
+    }
+
+    /// Reverses [`Url::escape`] using the global backend.
+    ///
+    /// For a custom backend value, use [`Url::unescape_with_backend`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if no backend is registered when using the global backend.
+    pub fn unescape(s: impl AsRef<str>) -> crate::Result<String> {
+        Self::unescape_with_backend(GlobalBackend, s)
+    }
+}
+
+impl<B: AnyUrlBackend> Url<B> {
+    /// Parses `s` as an absolute URL with the given backend handle.
+    ///
+    /// This mirrors [`crate::ClientBuilder::custom_backend`]: no global
+    /// state is touched, and the handle is stored in the returned `Url` for
+    /// subsequent [`Url::join`]/query operations:
+    ///
+    /// ```
+    /// # use std::borrow::Cow;
+    /// # use nyquest::Url;
+    /// # use nyquest_interface::url::{AnyUrlBackend, ParsedUrl};
+    /// # #[derive(Debug, Clone, Default)]
+    /// # struct DocBackend;
+    /// # impl AnyUrlBackend for DocBackend {
+    /// #     fn parse_url(&self, s: &str) -> nyquest_interface::Result<ParsedUrl> {
+    /// #         Ok(ParsedUrl { href: s.into(), scheme: "https".into(), username: None, password: None, host: "example.com".into(), port: None, path: "/".into(), query: None, fragment: None })
+    /// #     }
+    /// #     fn join_url(&self, base_href: &str, relative: &str) -> nyquest_interface::Result<ParsedUrl> {
+    /// #         self.parse_url(&format!("{base_href}{relative}"))
+    /// #     }
+    /// #     fn escape_component(&self, s: &str) -> String { s.into() }
+    /// #     fn unescape_component(&self, s: &str) -> nyquest_interface::Result<String> { Ok(s.into()) }
+    /// #     fn query_pairs(&self, _url: &ParsedUrl) -> Vec<(String, String)> { Vec::new() }
+    /// #     fn with_query_pairs(&self, base: &ParsedUrl, _pairs: &[(Cow<'_, str>, Cow<'_, str>)]) -> nyquest_interface::Result<ParsedUrl> { Ok(base.clone()) }
+    /// # }
+    /// # fn main() -> nyquest::Result<()> {
+    /// let backend = DocBackend;
+    /// let url = Url::parse_with_backend(&backend, "https://example.com/")?;
+    /// let joined = url.join("path")?;
+    /// assert_eq!(joined.as_str(), "https://example.com/path");
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn parse_with_backend(backend: B, s: impl AsRef<str>) -> crate::Result<Self> {
+        let s = s.as_ref();
+        reject_nul(s)?;
+        let inner = backend.parse_url(s).map_err(crate::Error::from)?;
+        Ok(Self { inner, backend })
+    }
+
+    /// Percent-encodes a single URL component with the given backend handle.
+    pub fn escape_with_backend(backend: B, s: impl AsRef<str>) -> String {
+        backend.escape_component(s.as_ref())
+    }
+
+    /// Reverses [`Url::escape_with_backend`] with the given backend handle.
+    pub fn unescape_with_backend(backend: B, s: impl AsRef<str>) -> crate::Result<String> {
+        backend
+            .unescape_component(s.as_ref())
+            .map_err(crate::Error::from)
+    }
+
+    /// Parses the query into decoded `(name, value)` pairs with the stored backend.
     ///
     /// Decoding follows `application/x-www-form-urlencoded`: `+` means
     /// space and `%XX` is percent-decoded.
@@ -275,21 +373,32 @@ impl Url {
     ///
     /// # Panics
     ///
-    /// Panics if no backend is registered.
-    #[inline]
+    /// Panics if the stored handle is the global backend and no backend is registered.
     pub fn query_pairs(&self) -> Vec<(String, String)> {
-        global_backend_query_pairs(&self.inner)
+        self.backend.query_pairs(&self.inner)
     }
+}
 
-    /// Parses the query into decoded pairs using a custom backend value.
+impl<B: AnyUrlBackend + Clone> Url<B> {
+    /// Resolves `relative` against this URL with the stored backend handle.
     ///
-    /// The same platform differences as [`Url::query_pairs`] apply,
-    /// depending on which backend value is passed.
-    pub fn query_pairs_with(&self, backend: &impl AnyUrlBackend) -> Vec<(String, String)> {
-        backend.query_pairs(&self.inner)
+    /// When `relative` is absolute, it replaces the base (RFC 3986). The
+    /// handle stored at construction ([`Url::parse`],
+    /// [`Url::parse_with_backend`]) or set by [`Url::use_backend`] is
+    /// cloned into the returned value.
+    pub fn join(&self, relative: impl AsRef<str>) -> crate::Result<Self> {
+        let relative = relative.as_ref();
+        reject_nul(relative)?;
+        Ok(Self {
+            inner: self
+                .backend
+                .join_url(&self.inner.href, relative)
+                .map_err(crate::Error::from)?,
+            backend: self.backend.clone(),
+        })
     }
 
-    /// Returns a copy of this URL with its query replaced by `pairs`.
+    /// Returns a copy of this URL with its query replaced by `pairs`, using the stored backend.
     ///
     /// Each iterated item converts into a `(Cow, Cow)` pair (see
     /// [`IntoQueryPair`]): owned `(K, V)` pairs with `K/V: Into<Cow>` are
@@ -300,23 +409,57 @@ impl Url {
     /// types per pair (e.g. a `"lit"` key next to a `String` value in
     /// another pair) use [`crate::url_query`]:
     ///
-    /// ```no_run
+    /// ```
     /// # use std::borrow::Cow;
     /// # use nyquest::{Url, url_query};
-    /// # let url = Url::parse("http://example.com/").unwrap();
-    /// let _ = url.with_query_pairs(&[("a", "1")]).unwrap();
-    /// let _ = url
-    ///     .with_query_pairs(vec![("a".to_string(), "1".to_string())])
-    ///     .unwrap();
-    /// let _ = url
-    ///     .with_query_pairs(vec![(String::from("k"), Cow::Borrowed("v"))])
-    ///     .unwrap();
-    /// let _ = url
-    ///     .with_query_pairs((0..2).map(|i| (format!("k{i}"), format!("v{i}"))))
-    ///     .unwrap();
-    /// let _ = url
-    ///     .with_query_pairs(url_query! {"a" => "1", "b" => 2.to_string()})
-    ///     .unwrap();
+    /// # use nyquest_interface::url::{AnyUrlBackend, ParsedUrl};
+    /// # #[derive(Debug, Clone, Default)]
+    /// # struct DocBackend;
+    /// # impl AnyUrlBackend for DocBackend {
+    /// #     fn parse_url(&self, s: &str) -> nyquest_interface::Result<ParsedUrl> {
+    /// #         let query = s.split_once('?').map(|(_, q)| q.to_string());
+    /// #         Ok(ParsedUrl { href: s.into(), scheme: "https".into(), username: None, password: None, host: "example.com".into(), port: None, path: "/".into(), query, fragment: None })
+    /// #     }
+    /// #     fn join_url(&self, base_href: &str, relative: &str) -> nyquest_interface::Result<ParsedUrl> {
+    /// #         self.parse_url(&format!("{base_href}{relative}"))
+    /// #     }
+    /// #     fn escape_component(&self, s: &str) -> String { s.into() }
+    /// #     fn unescape_component(&self, s: &str) -> nyquest_interface::Result<String> { Ok(s.into()) }
+    /// #     fn query_pairs(&self, url: &ParsedUrl) -> Vec<(String, String)> {
+    /// #         url.query.as_deref().unwrap_or("").split('&').filter(|s| !s.is_empty()).filter_map(|kv| kv.split_once('=').map(|(k, v)| (k.into(), v.into()))).collect()
+    /// #     }
+    /// #     fn with_query_pairs(&self, base: &ParsedUrl, pairs: &[(Cow<'_, str>, Cow<'_, str>)]) -> nyquest_interface::Result<ParsedUrl> {
+    /// #         let base_href = base.href.split(['?', '#']).next().unwrap_or(&base.href);
+    /// #         let query = pairs.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("&");
+    /// #         let href = if query.is_empty() { base_href.into() } else { format!("{base_href}?{query}") };
+    /// #         Ok(ParsedUrl { href, query: if query.is_empty() { None } else { Some(query) }, fragment: None, ..base.clone() })
+    /// #     }
+    /// # }
+    /// # fn main() -> nyquest::Result<()> {
+    /// # let backend = DocBackend;
+    /// # let url = Url::parse_with_backend(&backend, "https://example.com/")?;
+    /// assert_eq!(
+    ///     url.with_query_pairs(&[("a", "1")])?.as_str(),
+    ///     "https://example.com/?a=1"
+    /// );
+    /// assert_eq!(
+    ///     url.with_query_pairs(vec![("a".to_string(), "1".to_string())])?.as_str(),
+    ///     "https://example.com/?a=1"
+    /// );
+    /// assert_eq!(
+    ///     url.with_query_pairs(vec![(String::from("k"), Cow::Borrowed("v"))])?.as_str(),
+    ///     "https://example.com/?k=v"
+    /// );
+    /// assert_eq!(
+    ///     url.with_query_pairs((0..2).map(|i| (format!("k{i}"), format!("v{i}"))))?.as_str(),
+    ///     "https://example.com/?k0=v0&k1=v1"
+    /// );
+    /// assert_eq!(
+    ///     url.with_query_pairs(url_query! {"a" => "1", "b" => 2.to_string()})?.as_str(),
+    ///     "https://example.com/?a=1&b=2"
+    /// );
+    /// # Ok(())
+    /// # }
     /// ```
     ///
     /// An empty input removes the query, but an empty literal needs a type
@@ -338,10 +481,11 @@ impl Url {
     ///
     /// Values still round-trip through [`Url::query_pairs`] on the same
     /// backend; only cross-backend byte equality of `query()` is affected.
+    /// The stored backend handle is cloned into the returned value.
     ///
     /// # Panics
     ///
-    /// Panics if no backend is registered.
+    /// Panics if the stored handle is the global backend and no backend is registered.
     pub fn with_query_pairs<'a, I, J>(&self, pairs: I) -> crate::Result<Self>
     where
         I: IntoIterator<Item = J>,
@@ -352,103 +496,41 @@ impl Url {
             .map(IntoQueryPair::into_query_pair)
             .collect();
         Ok(Self {
-            inner: global_backend_with_query_pairs(&self.inner, &owned)?,
+            inner: self
+                .backend
+                .with_query_pairs(&self.inner, &owned)
+                .map_err(crate::Error::from)?,
+            backend: self.backend.clone(),
         })
     }
 
-    /// Returns a copy of this URL with its query removed.
+    /// Returns a copy of this URL with its query removed, using the stored backend.
     ///
     /// This is equivalent to `with_query_pairs` with an empty slice, but
     /// avoids the type annotation an empty slice would require
     /// (e.g. `&[] as &[(&str, &str)]`).
-    /// The fragment is dropped.
+    /// The fragment is dropped. The stored backend handle is cloned into
+    /// the returned value.
     ///
     /// # Panics
     ///
-    /// Panics if no backend is registered.
+    /// Panics if the stored handle is the global backend and no backend is registered.
     #[inline]
     pub fn without_query(&self) -> crate::Result<Self> {
         Ok(Self {
-            inner: global_backend_with_query_pairs(&self.inner, &[])?,
+            inner: self.backend.with_query_pairs(&self.inner, &[])?,
+            backend: self.backend.clone(),
         })
-    }
-
-    /// Returns a copy of this URL with its query replaced by `pairs`,
-    /// resolved with a custom backend value.
-    ///
-    /// The same platform differences as [`Url::with_query_pairs`] apply,
-    /// depending on which backend value is passed.
-    pub fn with_query_pairs_with<'a, I, J>(
-        &self,
-        backend: &impl AnyUrlBackend,
-        pairs: I,
-    ) -> crate::Result<Self>
-    where
-        I: IntoIterator<Item = J>,
-        J: IntoQueryPair<'a>,
-    {
-        let owned: Vec<(Cow<'a, str>, Cow<'a, str>)> = pairs
-            .into_iter()
-            .map(IntoQueryPair::into_query_pair)
-            .collect();
-        Ok(Self {
-            inner: backend
-                .with_query_pairs(&self.inner, &owned)
-                .map_err(crate::Error::from)?,
-        })
-    }
-
-    /// Returns a copy of this URL with its query removed,
-    /// resolved with a custom backend value.
-    pub fn without_query_with(&self, backend: &impl AnyUrlBackend) -> crate::Result<Self> {
-        Ok(Self {
-            inner: backend
-                .with_query_pairs(&self.inner, &[])
-                .map_err(crate::Error::from)?,
-        })
-    }
-
-    /// Percent-encodes a single URL component using the global backend.
-    ///
-    /// # Panics
-    ///
-    /// Panics if no backend is registered.
-    pub fn escape(s: impl AsRef<str>) -> String {
-        global_backend_escape(s.as_ref())
-    }
-
-    /// Percent-encodes a single URL component using a custom backend value.
-    pub fn escape_with(backend: &impl AnyUrlBackend, s: impl AsRef<str>) -> String {
-        backend.escape_component(s.as_ref())
-    }
-
-    /// Reverses [`Url::escape`] using the global backend.
-    ///
-    /// # Panics
-    ///
-    /// Panics if no backend is registered.
-    pub fn unescape(s: impl AsRef<str>) -> crate::Result<String> {
-        global_backend_unescape(s.as_ref())
-    }
-
-    /// Reverses [`Url::escape_with`] using a custom backend value.
-    pub fn unescape_with(
-        backend: &impl AnyUrlBackend,
-        s: impl AsRef<str>,
-    ) -> crate::Result<String> {
-        backend
-            .unescape_component(s.as_ref())
-            .map_err(crate::Error::from)
     }
 }
 
-impl fmt::Display for Url {
+impl<B> fmt::Display for Url<B> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.inner.href.fmt(f)
     }
 }
 
-impl fmt::Debug for Url {
+impl<B> fmt::Debug for Url<B> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Url({:?})", self.inner.href)
     }
@@ -480,10 +562,41 @@ impl fmt::Debug for Url {
 /// [`Url::with_query_pairs`]. If a `Vec` is needed, collect it
 /// (e.g. `url_query! { ... }.into_iter().collect::<Vec<_>>()`):
 ///
-/// ```no_run
+/// ```
+/// # use std::borrow::Cow;
 /// # use nyquest::{Url, url_query};
-/// # let url = Url::parse("http://example.com/").unwrap();
-/// let _ = url.with_query_pairs(url_query! {"a" => "1"}).unwrap();
+/// # use nyquest_interface::url::{AnyUrlBackend, ParsedUrl};
+/// # #[derive(Debug, Clone, Default)]
+/// # struct DocBackend;
+/// # impl AnyUrlBackend for DocBackend {
+/// #     fn parse_url(&self, s: &str) -> nyquest_interface::Result<ParsedUrl> {
+/// #         let query = s.split_once('?').map(|(_, q)| q.to_string());
+/// #         Ok(ParsedUrl { href: s.into(), scheme: "https".into(), username: None, password: None, host: "example.com".into(), port: None, path: "/".into(), query, fragment: None })
+/// #     }
+/// #     fn join_url(&self, base_href: &str, relative: &str) -> nyquest_interface::Result<ParsedUrl> {
+/// #         self.parse_url(&format!("{base_href}{relative}"))
+/// #     }
+/// #     fn escape_component(&self, s: &str) -> String { s.into() }
+/// #     fn unescape_component(&self, s: &str) -> nyquest_interface::Result<String> { Ok(s.into()) }
+/// #     fn query_pairs(&self, url: &ParsedUrl) -> Vec<(String, String)> {
+/// #         url.query.as_deref().unwrap_or("").split('&').filter(|s| !s.is_empty()).filter_map(|kv| kv.split_once('=').map(|(k, v)| (k.into(), v.into()))).collect()
+/// #     }
+/// #     fn with_query_pairs(&self, base: &ParsedUrl, pairs: &[(Cow<'_, str>, Cow<'_, str>)]) -> nyquest_interface::Result<ParsedUrl> {
+/// #         let base_href = base.href.split(['?', '#']).next().unwrap_or(&base.href);
+/// #         let query = pairs.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("&");
+/// #         let href = if query.is_empty() { base_href.into() } else { format!("{base_href}?{query}") };
+/// #         Ok(ParsedUrl { href, query: if query.is_empty() { None } else { Some(query) }, fragment: None, ..base.clone() })
+/// #     }
+/// # }
+/// # fn main() -> nyquest::Result<()> {
+/// # let backend = DocBackend;
+/// # let url = Url::parse_with_backend(&backend, "https://example.com/")?;
+/// assert_eq!(
+///     url.with_query_pairs(url_query! {"a" => "1"})?.as_str(),
+///     "https://example.com/?a=1"
+/// );
+/// # Ok(())
+/// # }
 /// ```
 ///
 /// An empty invocation yields an empty array (unlike a bare `&[]`, no type

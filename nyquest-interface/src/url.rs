@@ -11,6 +11,7 @@
 //! All of this is gated behind the `url` cargo feature.
 
 use std::borrow::Cow;
+use std::ops::Deref;
 
 use crate::{Error, Result};
 
@@ -50,13 +51,22 @@ pub struct ParsedUrl {
 /// [`Error::Io`]; component extraction itself never fails because backends
 /// return the fully populated [`ParsedUrl`] DTO.
 ///
+/// Reference-like handles (`&T`, `Box<T>`, `Arc<T>`, including trait objects
+/// such as `Box<dyn AnyUrlBackend>`) automatically implement this trait
+/// through the blanket [`Deref`](std::ops::Deref) forwarding impl below, so
+/// the `nyquest::Url` facade can store them directly as a single handle type.
+/// The trait intentionally carries no `'static` bound so short-lived borrows
+/// (e.g. `&backend` for a locally held backend value) can serve as handles;
+/// global registration still requires `'static` backends through the
+/// registration machinery.
+///
 /// Query manipulation is expressed on whole URLs rather than bare query
 /// strings because most platform APIs only manipulate query parameters on a
 /// URL object (`NSURLComponents.queryItems`, `Url::query_pairs_mut`,
 /// `Uri.QueryParsed`, `CURLUPART_QUERY`): there is no standalone
 /// query-string handle to share. Backends without native query support
 /// (WinHTTP) fall back to `form_urlencoded` on the extracted query string.
-pub trait AnyUrlBackend: Send + Sync + 'static {
+pub trait AnyUrlBackend: Send + Sync {
     /// Parses `s` as an absolute URL.
     fn parse_url(&self, s: &str) -> Result<ParsedUrl>;
     /// Resolves `relative` against an already-parsed `base_href`.
@@ -102,6 +112,42 @@ pub trait AnyUrlBackend: Send + Sync + 'static {
         base: &ParsedUrl,
         pairs: &[(Cow<'_, str>, Cow<'_, str>)],
     ) -> Result<ParsedUrl>;
+}
+
+/// Blanket forwarding impl for reference-like backend handles.
+///
+/// Any `T` that dereferences to a URL-capable backend (including `?Sized`
+/// targets, so `dyn AnyUrlBackend` itself qualifies) implements
+/// [`AnyUrlBackend`] by forwarding each call to its target. This covers
+/// `&T`, `Box<T>`, `Arc<T>`, and trait-object handles such as
+/// `Box<dyn AnyUrlBackend>` without backend crates writing extra impls.
+impl<T, U> AnyUrlBackend for T
+where
+    T: Deref<Target = U> + Send + Sync,
+    U: AnyUrlBackend + ?Sized,
+{
+    fn parse_url(&self, s: &str) -> Result<ParsedUrl> {
+        self.deref().parse_url(s)
+    }
+    fn join_url(&self, base_href: &str, relative: &str) -> Result<ParsedUrl> {
+        self.deref().join_url(base_href, relative)
+    }
+    fn escape_component(&self, s: &str) -> String {
+        self.deref().escape_component(s)
+    }
+    fn unescape_component(&self, s: &str) -> Result<String> {
+        self.deref().unescape_component(s)
+    }
+    fn query_pairs(&self, url: &ParsedUrl) -> Vec<(String, String)> {
+        self.deref().query_pairs(url)
+    }
+    fn with_query_pairs(
+        &self,
+        base: &ParsedUrl,
+        pairs: &[(Cow<'_, str>, Cow<'_, str>)],
+    ) -> Result<ParsedUrl> {
+        self.deref().with_query_pairs(base, pairs)
+    }
 }
 
 /// Returns the well-known default port for `scheme`, if any.

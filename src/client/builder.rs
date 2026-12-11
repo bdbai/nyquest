@@ -4,10 +4,7 @@ use nyquest_interface::client::{CachingBehavior, ClientOptions, ProxyOptions};
 
 #[cfg(doc)]
 use crate::client::CustomProxy;
-
-#[derive(Debug, Clone, Default)]
-#[doc(hidden)]
-pub struct GlobalBackend;
+use crate::GlobalBackend;
 
 /// A builder for creating an async or blocking client with custom options.
 ///
@@ -34,7 +31,7 @@ impl ClientBuilder<GlobalBackend> {
     /// useful for libraries that accept a configured HTTP client, applications that need more than
     /// one backend, and tests that inject a local backend. Other builders and existing clients are
     /// not affected.
-    pub fn custom_backend<Backend>(self, backend: &Backend) -> ClientBuilder<&Backend> {
+    pub fn custom_backend<Backend: ?Sized>(self, backend: &Backend) -> ClientBuilder<&Backend> {
         ClientBuilder {
             options: self.options,
             backend,
