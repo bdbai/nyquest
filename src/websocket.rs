@@ -6,7 +6,7 @@
 //! [`WebSocketResult`].
 //!
 //! The connections themselves live with the client flavors:
-//! [`async::WebSocket`](crate::r#async::WebSocket) and
+//! [`r#async::WebSocket`](crate::async::WebSocket) and
 //! [`blocking::WebSocket`](crate::blocking::WebSocket).
 
 use thiserror::Error;
