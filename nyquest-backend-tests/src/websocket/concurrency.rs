@@ -3,7 +3,7 @@ use std::borrow::Cow;
 
 #[cfg(feature = "async")]
 use futures_util::{SinkExt, StreamExt};
-use nyquest::WebSocketMessage;
+use nyquest::websocket::WebSocketMessage;
 
 use super::{init_ws_backend, spawn_server};
 
@@ -172,7 +172,7 @@ fn websocket_async_runtime_agnostic_and_outlives_client() {
                     .await?;
                 let msg = websocket.receiver.next().await.unwrap()?;
                 websocket.sender.close().await?;
-                Ok::<_, nyquest::WebSocketError>(msg)
+                Ok::<_, nyquest::websocket::WebSocketError>(msg)
             })
         })
         .join()

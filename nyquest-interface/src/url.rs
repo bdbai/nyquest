@@ -53,7 +53,7 @@ pub struct ParsedUrl {
 ///
 /// Reference-like handles (`&T`, `Box<T>`, `Arc<T>`, including trait objects
 /// such as `Box<dyn AnyUrlBackend>`) automatically implement this trait
-/// through the blanket [`Deref`](std::ops::Deref) forwarding impl below, so
+/// through the blanket [`Deref`] forwarding impl below, so
 /// the `nyquest::Url` facade can store them directly as a single handle type.
 /// The trait intentionally carries no `'static` bound so short-lived borrows
 /// (e.g. `&backend` for a locally held backend value) can serve as handles;

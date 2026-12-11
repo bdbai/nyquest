@@ -5,7 +5,7 @@ use std::sync::{
 
 #[cfg(feature = "async")]
 use futures_util::{SinkExt, StreamExt};
-use nyquest::{client::CustomProxy, WebSocketMessage};
+use nyquest::{client::CustomProxy, websocket::WebSocketMessage};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 

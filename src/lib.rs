@@ -144,7 +144,8 @@ mod request;
 #[cfg(feature = "url")]
 mod url;
 #[cfg(any(feature = "async-ws", feature = "blocking-ws"))]
-mod websocket;
+#[cfg_attr(docsrs, doc(cfg(any(feature = "async-ws", feature = "blocking-ws"))))]
+pub mod websocket;
 
 #[cfg(feature = "async")]
 #[cfg_attr(docsrs, doc(cfg(feature = "async")))]
@@ -184,14 +185,11 @@ pub use status::StatusCode;
 #[cfg(feature = "url")]
 #[cfg_attr(docsrs, doc(cfg(feature = "url")))]
 pub use url::{IntoQueryPair, Url};
-#[cfg(any(feature = "async-ws", feature = "blocking-ws"))]
-#[cfg_attr(docsrs, doc(cfg(any(feature = "async-ws", feature = "blocking-ws"))))]
-pub use websocket::{WebSocketError, WebSocketInfo, WebSocketMessage, WebSocketResult};
 
 /// A marker type representing the globally registered backend.
 ///
-/// This is the default handle for [`ClientBuilder`](crate::ClientBuilder) and
-/// [`Url`](crate::Url): operations resolve the global backend on each use
+/// This is the default handle for [`ClientBuilder`] and
+/// [`Url`]: operations resolve the global backend on each use
 /// and panic if none is registered.
 ///
 /// It implements each backend capability (e.g. `AnyUrlBackend` when the

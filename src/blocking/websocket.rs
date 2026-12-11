@@ -92,8 +92,8 @@ impl fmt::Debug for WebSocketReceiver {
 /// stops.
 ///
 /// ```no_run
-/// # use nyquest::{BlockingClient, WebSocketMessage};
-/// # fn run(client: BlockingClient) -> Result<(), nyquest::WebSocketError> {
+/// # use nyquest::{BlockingClient, websocket::{WebSocketError, WebSocketMessage}};
+/// # fn run(client: BlockingClient) -> Result<(), WebSocketError> {
 /// let mut ws = client.connect_websocket("ws://example.com", None)?;
 /// ws.sender.send(WebSocketMessage::text("hello"))?;
 /// ws.sender.send(WebSocketMessage::binary([1, 2, 3]))?;

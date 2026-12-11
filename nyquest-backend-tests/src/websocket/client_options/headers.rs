@@ -1,6 +1,6 @@
 #[cfg(feature = "async")]
 use futures_util::{SinkExt, StreamExt};
-use nyquest::WebSocketMessage;
+use nyquest::websocket::WebSocketMessage;
 
 use crate::websocket::{init_ws_backend, spawn_server};
 

@@ -3,7 +3,7 @@ use futures_util::{SinkExt, StreamExt};
 use http_body_util::Full;
 use hyper::header::SET_COOKIE;
 use hyper::{body::Bytes, Response};
-use nyquest::{Request as NyquestRequest, WebSocketMessage};
+use nyquest::{websocket::WebSocketMessage, Request as NyquestRequest};
 
 use crate::websocket::{init_ws_backend, spawn_server};
 

@@ -30,7 +30,52 @@ use crate::GlobalBackend;
 /// A parsed URL backed by a URL-capable backend.
 ///
 /// The default `Url` (i.e. `Url<GlobalBackend>`) uses the globally registered
-/// backend, resolved on each call. Use [`Url::parse_with_backend`] to parse
+/// backend, resolved on each call.
+///
+/// # Basic usage
+///
+/// Register a backend first (e.g. call `nyquest_preset::register()` at
+/// program startup), then start from [`Url::parse`]:
+///
+/// ```rust,no_run
+/// use nyquest::{Url, url_query};
+///
+/// # fn main() -> nyquest::Result<()> {
+/// let url = Url::parse("https://example.com:8080/path?foo=bar#frag")?;
+/// assert_eq!(url.scheme(), "https");
+/// assert_eq!(url.host(), "example.com");
+/// assert_eq!(url.port(), Some(8080));
+/// assert_eq!(url.path(), "/path");
+/// assert_eq!(url.query(), Some("foo=bar"));
+/// assert_eq!(url.fragment(), Some("frag"));
+/// assert_eq!(url.as_str(), "https://example.com:8080/path?foo=bar#frag");
+///
+/// // Inspect decoded query pairs, or build a new URL from them:
+/// let pairs = url.query_pairs();
+/// assert_eq!(pairs, [("foo".to_string(), "bar".to_string())]);
+/// // Note: `with_query_pairs` replaces the query and drops the fragment.
+/// let copied = url.with_query_pairs([("foo", "baz")])?;
+/// assert_eq!(copied.as_str(), "https://example.com:8080/path?foo=baz");
+///
+/// // Use `url_query!` for mixed key/value types (e.g. `&str` next to `String`),
+/// // which a plain array literal cannot express without manual `Cow` unification:
+/// let page = 2;
+/// let filtered = url.with_query_pairs(url_query! {
+///     "foo" => "baz",
+///     "page" => page.to_string(),
+/// })?;
+/// assert_eq!(filtered.as_str(), "https://example.com:8080/path?foo=baz&page=2");
+///
+/// // Resolve a relative reference against this URL (RFC 3986):
+/// let joined = url.join("../other")?;
+/// println!("{joined}");
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Custom backends
+///
+/// Use [`Url::parse_with_backend`] to parse
 /// with a custom backend value instead; the returned value stores that handle
 /// and reuses it for subsequent [`Url::join`]/query operations, mirroring
 /// [`ClientBuilder::custom_backend`](crate::ClientBuilder::custom_backend).

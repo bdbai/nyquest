@@ -4,7 +4,7 @@
 fn websocket_client_options_redirects() {
     use http_body_util::Full;
     use hyper::{body::Bytes, Response};
-    use nyquest::WebSocketMessage;
+    use nyquest::websocket::WebSocketMessage;
 
     use crate::websocket::{init_ws_backend, spawn_server};
 

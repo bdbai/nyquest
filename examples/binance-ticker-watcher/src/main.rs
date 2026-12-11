@@ -10,7 +10,7 @@
 use std::{borrow::Cow, env};
 
 use futures::{future::join_all, StreamExt as _};
-use nyquest::{AsyncClient, WebSocketMessage};
+use nyquest::{websocket::WebSocketMessage, AsyncClient};
 use serde::Deserialize;
 
 fn main() {

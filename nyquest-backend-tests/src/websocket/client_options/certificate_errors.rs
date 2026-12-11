@@ -7,7 +7,7 @@ use std::{
 };
 
 use futures_util::{SinkExt, StreamExt};
-use nyquest::WebSocketMessage;
+use nyquest::websocket::WebSocketMessage;
 use tokio::net::TcpListener;
 use tokio_rustls::{
     rustls::{
