@@ -3,7 +3,8 @@
 //! Backends produce progress via [`ProgressReporter`]. This module implements
 //! delivery to users: a callback-backed reporter for blocking clients.
 
-use nyquest_interface::{Progress, ProgressReporter};
+use crate::Progress;
+use nyquest_interface::ProgressReporter;
 
 /// Callback-backed reporter for blocking progress reporting.
 ///
@@ -26,8 +27,8 @@ impl<F> ProgressReporter for CallbackProgressReporter<F>
 where
     F: Fn(Progress) + Send + Sync,
 {
-    fn report(&self, progress: Progress) {
-        (self.callback)(progress);
+    fn report(&self, progress: nyquest_interface::Progress) {
+        (self.callback)(Progress::from_interface(progress));
     }
 }
 
@@ -41,13 +42,16 @@ mod tests {
         let reporter = CallbackProgressReporter::new(|p: Progress| {
             seen.lock().unwrap().push(p);
         });
-        let snapshot = Progress {
+        let snapshot = nyquest_interface::Progress {
             uploaded: 1024,
             upload_total: Some(4096),
             downloaded: 2048,
             download_total: Some(8192),
         };
         reporter.report(snapshot);
-        assert_eq!(seen.lock().unwrap().as_slice(), &[snapshot]);
+        assert_eq!(
+            seen.lock().unwrap().as_slice(),
+            &[Progress::from_interface(snapshot)]
+        );
     }
 }

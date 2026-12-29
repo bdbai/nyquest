@@ -6,6 +6,14 @@ fn parse(s: &str) -> nyquest::Url {
 }
 
 #[test]
+fn test_parse_ipv6_host_without_brackets() {
+    let url = parse("http://[::1]:8080/path");
+    assert_eq!(url.host(), "::1");
+    assert_eq!(url.port(), Some(8080));
+    assert_eq!(url.as_str(), "http://[::1]:8080/path");
+}
+
+#[test]
 fn test_parse_basic_components() {
     let url = parse("http://example.com/path?query=1#frag");
     assert_eq!(url.scheme(), "http");
@@ -67,21 +75,17 @@ fn test_parse_https_default_port() {
 
 #[test]
 fn test_parse_unknown_scheme_keeps_port() {
-    // No well-known default for custom schemes: explicit port is kept.
-    // WinHTTP only understands http/https (plus ws/wss/ftp mapping) and
-    // rejects custom schemes at `WinHttpCrackUrl`; accept that as a
-    // documented backend limitation.
+    init_backend_once();
     let result = nyquest::Url::parse("custom://example.com:1234/x");
-    match result {
-        Ok(url) => {
-            assert_eq!(url.scheme(), "custom");
-            assert_eq!(url.port(), Some(1234));
-            assert_eq!(url.port_or_known_default(), Some(1234));
-        }
-        Err(_) => {
-            init_backend_once();
-        }
+    // WinHttpCrackUrl only supports a fixed set of schemes.
+    #[cfg(feature = "winhttp")]
+    if result.is_err() {
+        return;
     }
+    let url = result.unwrap();
+    assert_eq!(url.scheme(), "custom");
+    assert_eq!(url.port(), Some(1234));
+    assert_eq!(url.port_or_known_default(), Some(1234));
 }
 
 #[test]

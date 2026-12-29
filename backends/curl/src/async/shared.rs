@@ -13,7 +13,6 @@ pub(super) struct SharedRequestStatesInner {
     #[cfg(feature = "async-stream")]
     pub(super) req_streams: Vec<SharedStreamState>,
     pub(super) result: RequestResult,
-    pub(super) response: Option<super::CurlAsyncResponse>,
     pub(super) is_recv_unpause_sent: bool,
     #[cfg(feature = "async-ws")]
     pub(super) ws: Option<super::websocket::WsState>,

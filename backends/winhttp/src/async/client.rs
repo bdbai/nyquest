@@ -78,7 +78,7 @@ impl WinHttpAsyncClient {
 
             body_len = prepared_body.body_len();
             let is_stream = matches!(prepared_body, PreparedBody::Stream { .. });
-            // Store body data in context - it must remain valid until SENDREQUEST_COMPLETE
+            // Store body data in context - keep it through response headers or handle closing
             ctx.set_body(prepared_body.take_body().unwrap_or_default());
             #[cfg(feature = "progress")]
             if let Some(progress) = progress {
@@ -272,7 +272,7 @@ async fn poll_stream_upload(
     let mut writer = StreamWriter::new(stream_parts, is_chunked);
 
     while !writer.is_finished() {
-        let (buf, range) = writer
+        let (buf, range, _payload_len) = writer
             .take_buffer(|stream, buf, cx| {
                 use nyquest_interface::r#async::futures_io::AsyncRead as _;
                 use std::pin::Pin;
@@ -281,6 +281,8 @@ async fn poll_stream_upload(
             })
             .await?;
         let buf = write_all_data_async(ctx, request, buf, range).await?;
+        #[cfg(feature = "progress")]
+        ctx.report_uploaded(_payload_len);
         writer.advance(buf);
     }
     Ok(())
@@ -318,8 +320,6 @@ async fn write_all_data_async(
 
         // Wait for WRITE_COMPLETE callback
         let res = wait_for_state(ctx, RequestState::WriteComplete).await?;
-        #[cfg(feature = "progress")]
-        ctx.report_uploaded(res.bytes_transferred as u64);
         range.start += res.bytes_transferred;
     }
     Ok(ctx.take_write_buffer().into_owned())

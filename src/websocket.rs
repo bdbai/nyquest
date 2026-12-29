@@ -8,6 +8,9 @@
 //! The connections themselves live with the client flavors:
 //! [`async::WebSocket`](crate::async::WebSocket) and
 //! [`blocking::WebSocket`](crate::blocking::WebSocket).
+//!
+//! The backend validates the server's upgrade response. The checks it
+//! performs vary by backend.
 
 use thiserror::Error;
 
@@ -29,6 +32,9 @@ impl WebSocketInfo {
 }
 
 /// Errors produced by WebSocket operations.
+///
+/// After an error, treat the connection as closed and drop both halves.
+/// Further operations on the connection have unspecified behavior.
 #[non_exhaustive]
 #[derive(Debug, Error)]
 pub enum WebSocketError {

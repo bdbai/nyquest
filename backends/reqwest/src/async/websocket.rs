@@ -20,7 +20,6 @@ pin_project! {
         #[pin]
         sink: InnerSink,
         runtime: Arc<ManagedRuntime>,
-        closing: bool,
         close_sent: bool,
     }
 }
@@ -60,7 +59,6 @@ pub(super) async fn connect_async(
         nyquest_interface::r#async::websocket::WebSocketSender::from_impl(AsyncSender {
             sink,
             runtime: runtime.clone(),
-            closing: false,
             close_sent: false,
         }),
         nyquest_interface::r#async::websocket::WebSocketReceiver::from_impl(AsyncReceiver {
@@ -84,7 +82,7 @@ impl Sink<WebSocketMessage> for AsyncSender {
 
     fn poll_ready(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
         let mut this = self.project();
-        if *this.closing || *this.close_sent {
+        if *this.close_sent {
             return Poll::Ready(Err(closed_error()));
         }
         let _enter = this.runtime.get_handle_for_async().enter();
@@ -93,7 +91,7 @@ impl Sink<WebSocketMessage> for AsyncSender {
 
     fn start_send(self: Pin<&mut Self>, item: WebSocketMessage) -> Result<(), Self::Error> {
         let mut this = self.project();
-        if *this.closing || *this.close_sent {
+        if *this.close_sent {
             return Err(closed_error());
         }
         let close = is_close(&item);
@@ -114,17 +112,15 @@ impl Sink<WebSocketMessage> for AsyncSender {
         this.sink.as_mut().poll_flush(cx).map_err(map_error)
     }
 
-    fn poll_close(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        let mut this = self.project();
-        *this.closing = true;
-        // A close frame sent via `start_send` already initiates the handshake;
-        // only flush it instead of emitting a second one.
-        if *this.close_sent {
-            let _enter = this.runtime.get_handle_for_async().enter();
-            return this.sink.as_mut().poll_flush(cx).map_err(map_error);
+    fn poll_close(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        if !self.close_sent {
+            std::task::ready!(self.as_mut().poll_ready(cx))?;
+            self.as_mut().start_send(WebSocketMessage::Close {
+                code: 1000,
+                reason: String::new(),
+            })?;
         }
-        let _enter = this.runtime.get_handle_for_async().enter();
-        this.sink.as_mut().poll_close(cx).map_err(map_error)
+        self.poll_flush(cx)
     }
 }
 

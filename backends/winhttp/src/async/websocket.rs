@@ -470,8 +470,7 @@ impl Stream for AsyncReceiver {
                 let mut recv = this.socket.ctx.recv.lock().unwrap();
                 if matches!(recv.state, RecvState::Idle) {
                     recv.state = RecvState::InFlight;
-                    let buffer: &mut [MaybeUninit<u8>; _] =
-                        (**recv.buffer.get_or_insert_with(Box::new_uninit)).as_mut();
+                    let buffer = recv.buffer.get_or_insert_with(Box::new_uninit);
                     Some(buffer.as_mut_ptr().cast::<c_void>())
                 } else {
                     None
@@ -515,11 +514,11 @@ impl Stream for AsyncReceiver {
                             this.message.clear();
                             Outcome::ReadyError(WebSocketError::MessageTooLarge)
                         } else {
-                            let buffer: &[MaybeUninit<u8>; WEBSOCKET_RECV_BUFFER_SIZE] =
-                                (**recv.buffer.as_ref().unwrap()).as_ref();
-                            // SAFETY: read_len bytes were initialized by WinHTTP.
-                            let read_buf =
-                                unsafe { &*(&buffer[..read_len] as *const _ as *const [u8]) };
+                            let buffer = recv.buffer.as_ref().unwrap();
+                            // SAFETY: WinHTTP initialized the first read_len bytes.
+                            let read_buf = unsafe {
+                                std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), read_len)
+                            };
                             this.message.extend_from_slice(read_buf);
                             match buffer_type {
                                 WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE => {

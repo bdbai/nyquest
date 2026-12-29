@@ -66,7 +66,7 @@ impl NSUrlSessionClient {
                                 .split([';', ','])
                                 .map(str::trim)
                                 .filter(|s| !s.is_empty())
-                                .map(|s| NSString::from_str(s))
+                                .map(NSString::from_str)
                                 .collect::<Vec<_>>(),
                         )
                         .copy();
@@ -221,14 +221,14 @@ impl NSUrlSessionClient {
             }
         }
 
-        match stream_parts.split_first_mut() {
-            None => return Ok((self.session.dataTaskWithRequest(&nsreq), None)),
-            Some((DataOrStream::Data(first_data), [])) => {
-                nsreq.setHTTPBody(Some(&NSData::from_vec(std::mem::take(first_data))));
-                return Ok((self.session.dataTaskWithRequest(&nsreq), None));
-            }
-            _ => {}
-        };
+        if stream_parts.is_empty() {
+            return Ok((self.session.dataTaskWithRequest(&nsreq), None));
+        }
+        #[cfg(feature = "multipart")]
+        if let [DataOrStream::Data(data)] = stream_parts.as_mut_slice() {
+            nsreq.setHTTPBody(Some(&NSData::from_vec(std::mem::take(data))));
+            return Ok((self.session.dataTaskWithRequest(&nsreq), None));
+        }
         #[cfg(any(feature = "async-stream", feature = "blocking-stream"))]
         {
             let input_stream = crate::stream::InputStream::new(waker.clone());

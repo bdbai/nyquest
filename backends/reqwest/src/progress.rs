@@ -63,56 +63,6 @@ impl ProgressTracker {
     }
 }
 
-/// Body wrapper that reports upload progress as bytes are consumed by reqwest.
-///
-/// If the body is not a stream, it jumps from 0 to 100%: the entire content is
-/// reported once it is polled.
-pub(crate) struct TrackingBytesBody {
-    data: Option<bytes::Bytes>,
-    progress: Option<Arc<ProgressTracker>>,
-}
-
-impl TrackingBytesBody {
-    pub fn new(data: bytes::Bytes, progress: Option<Arc<ProgressTracker>>) -> Self {
-        Self {
-            data: Some(data),
-            progress,
-        }
-    }
-}
-
-impl http_body::Body for TrackingBytesBody {
-    type Data = bytes::Bytes;
-    type Error = std::io::Error;
-
-    fn poll_frame(
-        self: std::pin::Pin<&mut Self>,
-        _cx: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<Option<Result<http_body::Frame<Self::Data>, Self::Error>>> {
-        let this = self.get_mut();
-        if let Some(data) = this.data.take() {
-            if let Some(progress) = &this.progress {
-                progress.add_uploaded(data.len() as u64);
-            }
-            std::task::Poll::Ready(Some(Ok(http_body::Frame::data(data))))
-        } else {
-            std::task::Poll::Ready(None)
-        }
-    }
-
-    fn is_end_stream(&self) -> bool {
-        self.data.is_none()
-    }
-
-    fn size_hint(&self) -> http_body::SizeHint {
-        if let Some(data) = &self.data {
-            http_body::SizeHint::with_exact(data.len() as u64)
-        } else {
-            http_body::SizeHint::with_exact(0)
-        }
-    }
-}
-
 /// Computes the expected upload total for a request body, if known.
 #[cfg(all(feature = "async", feature = "progress"))]
 pub fn upload_total_for_async_body(body: &Option<nyquest_interface::r#async::Body>) -> Option<u64> {

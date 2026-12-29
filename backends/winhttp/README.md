@@ -21,6 +21,8 @@ WinHTTP is the recommended API for Windows services.
 - `charset`: Enable encoding conversion via [`iconv-native`] without activating any of its default
   features. Refer to the documentation of [`iconv-native`] for its features.
 
+[`iconv-native`]: https://crates.io/crates/iconv-native
+
 ## Platform Support
 
 This backend only works on Windows platforms.

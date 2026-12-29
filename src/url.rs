@@ -242,7 +242,10 @@ impl<B> Url<B> {
 
     /// Returns the host without port or brackets.
     pub fn host(&self) -> &str {
-        &self.inner.host
+        let host = &self.inner.host;
+        host.strip_prefix('[')
+            .and_then(|s| s.strip_suffix(']'))
+            .unwrap_or(host)
     }
 
     /// Returns the explicit non-default port, if any.
@@ -283,11 +286,8 @@ impl<B> Url<B> {
 }
 
 impl GlobalBackend {
-    fn get_as_url() -> &'static dyn AnyUrlBackend {
-        BACKEND
-            .get()
-            .expect("No backend registered. Please find a backend crate (e.g. nyquest-preset) and call the `register` method at program startup.")
-            .as_ref()
+    fn get_as_url() -> &'static impl AnyUrlBackend {
+        BACKEND.get().unwrap_or_else(|| crate::missing_backend())
     }
 }
 
@@ -649,14 +649,14 @@ impl<B> fmt::Debug for Url<B> {
 /// that case.
 #[macro_export]
 macro_rules! url_query {
-    ($($key:expr => $value:expr),* $(,)?) => {{
-        let kvp: [(
-            ::std::borrow::Cow<'_, str>,
-            ::std::borrow::Cow<'_, str>,
-        ); _] = [$((
+    ($(,)?) => {{
+        let empty: [(::std::borrow::Cow<'_, str>, ::std::borrow::Cow<'_, str>); 0] = [];
+        empty
+    }};
+    ($($key:expr => $value:expr),+ $(,)?) => {{
+        [$((
             ::std::convert::Into::<::std::borrow::Cow<'_, str>>::into($key),
             ::std::convert::Into::<::std::borrow::Cow<'_, str>>::into($value),
-        ),)*];
-        kvp
+        ),)+]
     }};
 }

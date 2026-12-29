@@ -107,6 +107,56 @@ mod tests {
         );
     }
 
+    #[cfg(any(feature = "blocking-stream", feature = "async-stream"))]
+    #[test]
+    fn test_chunked_upload_progress_excludes_framing() {
+        const PATH: &str = "progress/chunked_upload";
+        let _handle = crate::add_hyper_fixture(PATH, |req| async move {
+            use http_body_util::BodyExt as _;
+            let body = req.into_body().collect().await.unwrap().to_bytes();
+            (hyper::Response::new(Full::new(body)), Ok(()))
+        });
+        #[cfg(feature = "blocking-stream")]
+        {
+            let client = crate::init_builder_blocking()
+                .unwrap()
+                .build_blocking()
+                .unwrap();
+            let (reports, cb) = collect_blocking();
+            let body =
+                NyquestBlockingBody::stream_unsized(std::io::Cursor::new(b"abc"), "text/plain");
+            let req = NyquestRequest::post(PATH).with_body(body);
+            let res = client.request_with_progress(req, cb).unwrap();
+            assert_eq!(res.bytes().unwrap(), b"abc");
+            assert_eq!(
+                reports.lock().unwrap().iter().map(|p| p.uploaded).max(),
+                Some(3)
+            );
+        }
+        #[cfg(feature = "async-stream")]
+        TOKIO_RT.block_on(async {
+            use futures_util::StreamExt as _;
+            let client = crate::init_builder()
+                .await
+                .unwrap()
+                .build_async()
+                .await
+                .unwrap();
+            let body =
+                NyquestAsyncBody::stream_unsized(futures::io::Cursor::new(b"abc"), "text/plain");
+            let req = NyquestRequest::post(PATH).with_body(body);
+            let (request, progress) = client.request_with_progress(req);
+            assert_eq!(request.await.unwrap().bytes().await.unwrap(), b"abc");
+            let uploaded = progress.fold(0, |max: u64, p| async move { max.max(p.uploaded) });
+            assert_eq!(
+                tokio::time::timeout(std::time::Duration::from_secs(3), uploaded)
+                    .await
+                    .unwrap(),
+                3
+            );
+        });
+    }
+
     #[cfg(feature = "blocking")]
     #[test]
     fn test_blocking_unknown_totals() {
@@ -340,25 +390,11 @@ mod tests {
             // the response. `bytes()` takes `response` by value, so dropping
             // the completed body future drops the response and its reporter.)
             drop(body_fut);
-            let mut terminated = false;
-            for _ in 0..200 {
-                tokio::select! {
-                    opt = progress.next() => {
-                        if opt.is_none() {
-                            terminated = true;
-                            break;
-                        }
-                    }
-                    _ = tokio::time::sleep(std::time::Duration::from_millis(10)) => {
-                        // Keep polling; backend cleanup is asynchronous
-                        // (e.g. curl drops the reporter on its loop thread).
-                    }
-                }
-            }
-            assert!(
-                terminated,
-                "expected progress stream to terminate after completion"
-            );
+            tokio::time::timeout(std::time::Duration::from_secs(3), async {
+                while progress.next().await.is_some() {}
+            })
+            .await
+            .expect("expected progress stream to terminate after completion");
         });
     }
 
@@ -424,24 +460,11 @@ mod tests {
             // Drop the response before the body completes; the progress stream
             // must terminate rather than hang.
             drop(response);
-            let mut terminated = false;
-            for _ in 0..200 {
-                tokio::select! {
-                    opt = progress.next() => {
-                        if opt.is_none() {
-                            terminated = true;
-                            break;
-                        }
-                    }
-                    _ = tokio::time::sleep(std::time::Duration::from_millis(10)) => {
-                        // Keep polling; backend cleanup is asynchronous.
-                    }
-                }
-            }
-            assert!(
-                terminated,
-                "expected progress stream to terminate after response drop"
-            );
+            tokio::time::timeout(std::time::Duration::from_secs(3), async {
+                while progress.next().await.is_some() {}
+            })
+            .await
+            .expect("expected progress stream to terminate after response drop");
         });
     }
 

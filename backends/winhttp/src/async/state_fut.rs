@@ -30,10 +30,10 @@ fn poll_for_state(
     expected_states: RequestState,
     cx: &mut Context<'_>,
 ) -> Poll<Result<StateChangedResult, WinHttpError>> {
-    if let Some(error) = context.take_error() {
+    let mut inner = context.inner.lock().unwrap();
+    if let Some(error) = inner.error.take() {
         return Poll::Ready(Err(error));
     }
-    let mut inner = context.inner.lock().unwrap();
     let state = inner.state;
     if state.intersects(expected_states) {
         Poll::Ready(Ok(StateChangedResult {

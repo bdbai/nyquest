@@ -57,10 +57,10 @@ impl AsyncResponse for NSUrlSessionAsyncResponse {
         let inner_waker = coerce_waker(inner.shared.waker_ref());
         inner.task.resume();
         poll_fn(|cx| {
+            inner_waker.register(cx);
             if inner.shared.is_completed() {
                 return Poll::Ready(());
             }
-            inner_waker.register(cx);
             Poll::Pending
         })
         .await;
@@ -79,12 +79,11 @@ impl nyquest_interface::r#async::futures_io::AsyncRead for NSUrlSessionAsyncResp
     ) -> Poll<std::io::Result<usize>> {
         let inner = &mut self.inner;
 
+        coerce_waker(inner.shared.waker_ref()).register(cx);
         if let Some(result) = inner.consume_response_to_buffer(buf) {
             return Poll::Ready(result);
         }
 
-        let inner_waker = coerce_waker(inner.shared.waker_ref());
-        inner_waker.register(cx);
         inner.task.resume();
         Poll::Pending
     }

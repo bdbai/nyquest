@@ -54,7 +54,7 @@ impl ClientBuilder {
         Ok(BlockingClient {
             client: BACKEND
                 .get()
-                .expect("No backend registered. Please find a backend crate (e.g. nyquest-preset) and call the `register` method at program startup.")
+                .unwrap_or_else(|| crate::missing_backend())
                 .create_blocking_client(self.options)?,
         })
     }

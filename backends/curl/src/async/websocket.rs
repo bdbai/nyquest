@@ -29,6 +29,9 @@ pub(crate) struct OutgoingMessage {
     frame_started: bool,
 }
 
+// Limit completed messages independently of the per-message byte limit.
+const RECEIVE_QUEUE_CAPACITY: usize = 4;
+
 pub(super) struct WsState {
     max_message_size: Option<usize>,
     outgoing_queue: Option<OutgoingMessage>,
@@ -98,6 +101,12 @@ impl WsState {
         data: &[u8],
         raw: *mut curl_sys::CURL,
     ) -> Result<usize, curl::easy::WriteError> {
+        // libcurl replays the entire chunk on resume. Don't mutate frame state
+        // before pausing. RequestHandle::poll_recv resumes this transfer once
+        // the queue drains, leaving the multi loop free to drive other sockets.
+        if self.incoming_messages.len() >= RECEIVE_QUEUE_CAPACITY {
+            return Err(curl::easy::WriteError::Pause);
+        }
         let meta = unsafe { curl_ws_meta(raw) };
         if meta.is_null() {
             return Ok(data.len());
@@ -280,27 +289,11 @@ impl Sink<WebSocketMessage> for AsyncSender {
     type Error = WebSocketError;
 
     fn poll_ready(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        // All fields are `Unpin`, so pinning is trivial.
-        let this = self.get_mut();
-        if this.closing || this.close_sent {
+        if self.closing || self.close_sent {
             return Poll::Ready(Err(closed_error()));
         }
-        let Some(_id) = this.is_in_progress() else {
-            // Connection is gone; behave as ready and drop subsequent sends,
-            // errors surface on the receive half.
-            return Poll::Ready(Ok(()));
-        };
-        let mut state = this.shared.state.lock().unwrap();
-        let ws = state
-            .ws
-            .as_mut()
-            .expect("WebSocket state should be present");
-        if ws.outgoing_queue.is_some() {
-            ws.outgoing_waker.clone_from(cx.waker());
-            Poll::Pending
-        } else {
-            Poll::Ready(Ok(()))
-        }
+        // A second feed must drive the previous write even before flush.
+        self.poll_flush(cx)
     }
 
     fn start_send(self: Pin<&mut Self>, item: WebSocketMessage) -> Result<(), Self::Error> {

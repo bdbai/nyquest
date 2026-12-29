@@ -105,8 +105,9 @@ impl WinrtProgressTracker {
             }
             _ => {}
         }
-        let uploaded = bytes_sent.saturating_sub(self.upload_header_offset.unwrap_or(0));
-        let downloaded = bytes_received.saturating_sub(self.download_header_offset.unwrap_or(0));
+        let uploaded = bytes_sent.saturating_sub(self.upload_header_offset.unwrap_or(bytes_sent));
+        let downloaded =
+            bytes_received.saturating_sub(self.download_header_offset.unwrap_or(bytes_received));
         let progress = Progress {
             uploaded,
             upload_total: Self::normalize_total(total_bytes_to_send),
@@ -420,7 +421,7 @@ mod tests {
         let (mut tracker, _) = tracker();
         // Headers phase carries header bytes.
         let p = tracker.update(ProgressStage::SendingHeaders, 200, 0, 100, 0, 0);
-        assert_eq!(p.uploaded, 200);
+        assert_eq!(p.uploaded, 0);
         // First content notification captures the offset.
         let p = tracker.update(ProgressStage::SendingContent, 200, 0, 100, 0, 0);
         assert_eq!(p.uploaded, 0);
@@ -433,7 +434,7 @@ mod tests {
     fn download_header_offset() {
         let (mut tracker, _) = tracker();
         let p = tracker.update(ProgressStage::ReceivingHeaders, 0, 150, 0, 500, 0);
-        assert_eq!(p.downloaded, 150);
+        assert_eq!(p.downloaded, 0);
         let p = tracker.update(ProgressStage::ReceivingContent, 0, 150, 0, 500, 0);
         assert_eq!(p.downloaded, 0);
         let p = tracker.update(ProgressStage::ReceivingContent, 0, 300, 0, 500, 0);
@@ -448,7 +449,7 @@ mod tests {
         tracker.update(ProgressStage::SendingContent, 300, 0, 100, 0, 0);
         // Retry epoch restarts counting.
         let p = tracker.update(ProgressStage::SendingHeaders, 10, 0, 100, 0, 1);
-        assert_eq!(p.uploaded, 10);
+        assert_eq!(p.uploaded, 0);
         let p = tracker.update(ProgressStage::SendingContent, 10, 0, 100, 0, 1);
         assert_eq!(p.uploaded, 0);
     }
@@ -493,7 +494,7 @@ mod tests {
         tracker.update(ProgressStage::SendingContent, 200, 0, 10, 0, 0);
         // Returning to headers resets the upload offset.
         let p = tracker.update(ProgressStage::SendingHeaders, 50, 0, 10, 0, 0);
-        assert_eq!(p.uploaded, 50);
+        assert_eq!(p.uploaded, 0);
     }
 
     #[test]

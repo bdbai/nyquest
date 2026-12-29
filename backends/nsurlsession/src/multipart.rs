@@ -45,11 +45,11 @@ fn estimate_next_data_chunk_size_until_stream<S>(boundary: &str, parts: &[Part<S
     let mut contents_and_one_stream_groups =
         parts.split_inclusive(|p| matches!(p.body, PartBody::Stream { .. }));
     let contents_and_one_stream = contents_and_one_stream_groups.next().unwrap_or_default();
-    let trailing = contents_and_one_stream_groups
-        .next()
-        .is_none()
-        .then_some(boundary.len() + 8)
-        .unwrap_or_default();
+    let trailing = if contents_and_one_stream_groups.next().is_none() {
+        boundary.len() + 8
+    } else {
+        0
+    };
     trailing
         + contents_and_one_stream
             .iter()
@@ -123,7 +123,7 @@ pub fn generate_multipart_body<S>(boundary: &str, mut parts: Vec<Part<S>>) -> Ve
                     body = Vec::with_capacity(
                         estimate_next_data_chunk_size_until_stream(
                             boundary,
-                            &contents_and_one_stream,
+                            contents_and_one_stream,
                         ) + boundary.len(),
                     );
                     body.extend_from_slice(b"\r\n");

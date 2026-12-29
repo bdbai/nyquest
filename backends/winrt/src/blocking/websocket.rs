@@ -13,7 +13,7 @@ use crate::error::IntoNyquestResult;
 use crate::timer::Timer;
 use crate::websocket::{
     detach_writer, extract_negotiated_protocol, finalize_message, prepare_send_message,
-    read_fragment, ws_error, ws_error_context, Received,
+    read_fragment, ws_error, ws_error_context, Received, RECEIVE_QUEUE_CAPACITY,
 };
 
 struct BlockingSocket {
@@ -36,7 +36,7 @@ pub(super) fn connect_blocking(
         .into_nyquest_result()
         .map_err(ws_error)?;
 
-    let (tx, rx) = mpsc::channel();
+    let (tx, rx) = mpsc::sync_channel(RECEIVE_QUEUE_CAPACITY);
     let on_event = move |item| {
         let _ = tx.send(item);
     };
@@ -90,8 +90,9 @@ impl nyquest_interface::blocking::websocket::BlockingWebSocketSender for Sender 
 }
 
 struct ReceiverImpl {
-    _socket: Arc<BlockingSocket>,
+    // Release an event handler blocked in send before closing the socket.
     rx: Receiver<Received>,
+    _socket: Arc<BlockingSocket>,
     max_size: Option<usize>,
 }
 

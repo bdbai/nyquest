@@ -23,7 +23,10 @@ pub(crate) struct RequestHandle {
 
 pub(crate) enum LoopTask {
     ConstructHandle(super::Easy),
-    QueryHandleResponse(RequestHandle),
+    QueryHandleResponse(
+        RequestHandle,
+        oneshot::Sender<nyquest_interface::Result<super::CurlAsyncResponse>>,
+    ),
     UnpauseRecvHandle(usize),
     UnpauseSendHandle(usize),
     DropHandle(usize),
@@ -54,29 +57,16 @@ impl RequestHandle {
         })
         .await?;
 
-        let shared_context = self.shared_state.clone();
-        let send_task_res = self
-            .manager
+        // The response owns this handle. Storing it back in shared_state
+        // would form a cycle if the caller cancelled before taking it.
+        let (tx, rx) = oneshot::channel();
+        self.manager
             .clone()
-            .dispatch_task(LoopTask::QueryHandleResponse(self));
-        if send_task_res.is_err() {
-            return Err(
-                io::Error::new(io::ErrorKind::ConnectionAborted, "handle not found").into(),
-            );
-        }
-        poll_fn(|cx| {
-            let mut state = shared_context.state.lock().unwrap();
-            if let Some(response) = state.response.take() {
-                return Poll::Ready(Ok(response));
-            }
-            match std::mem::take(&mut state.result) {
-                RequestResult::Done { res: Err(e), .. } => return Poll::Ready(Err(e)),
-                r => state.result = r,
-            }
-            shared_context.waker.register(cx.waker());
-            Poll::Pending
-        })
-        .await
+            .dispatch_task(LoopTask::QueryHandleResponse(self, tx))
+            .map_err(|_| io::Error::new(io::ErrorKind::ConnectionAborted, "handle not found"))?;
+        rx.await.map_err(|_| {
+            io::Error::new(io::ErrorKind::ConnectionAborted, "response channel closed")
+        })?
     }
 
     pub(super) async fn wait_for_bytes<T>(
@@ -409,22 +399,22 @@ fn run_loop(multl_waker_tx: oneshot::Sender<LoopManagerShared>) {
                     };
                     last_call = false;
                 }
-                LoopTask::QueryHandleResponse(req_handle) => {
-                    let id = req_handle.id;
-                    let ctx = req_handle.shared_state.clone();
-                    let mut state = ctx.state.lock().unwrap();
-                    ctx.waker.wake();
-                    let Some(handle) = multi.lookup(id) else {
-                        state.set_done(
-                            id,
-                            Err(io::Error::new(
-                                io::ErrorKind::ConnectionAborted,
-                                "handle not found",
-                            )
-                            .into()),
-                        );
+                LoopTask::QueryHandleResponse(req_handle, tx) => {
+                    let Some(handle) = multi.lookup(req_handle.id) else {
+                        let _ = tx.send(Err(io::Error::new(
+                            io::ErrorKind::ConnectionAborted,
+                            "handle not found",
+                        )
+                        .into()));
                         continue;
                     };
+                    let headers = req_handle
+                        .shared_state
+                        .state
+                        .lock()
+                        .unwrap()
+                        .state
+                        .get_headers();
                     let res = handle
                         .with_error_message(|mut e| {
                             let status = e.as_mut().as_raw_easy_mut().get_response_code()?;
@@ -437,26 +427,27 @@ fn run_loop(multl_waker_tx: oneshot::Sender<LoopManagerShared>) {
                             Ok(super::CurlAsyncResponse {
                                 status,
                                 content_length,
-                                headers: state.state.get_headers(),
+                                headers,
                                 handle: req_handle,
                                 max_response_buffer_size: None, // To be filled in client.request()
                             })
                         })
                         .map_err(|e| e.into());
-                    match res {
-                        Ok(response) => {
-                            state.response = Some(response);
-                        }
-                        Err(e) => {
-                            state.set_done(id, Err(e));
-                        }
-                    };
+                    let _ = tx.send(res);
                 }
                 LoopTask::UnpauseRecvHandle(id) => {
                     let Some(mut handle) = multi.lookup(id) else {
                         continue;
                     };
                     let ctx = handle.as_callback_mut().ctx.clone();
+                    // Completion can race an already queued read. The easy
+                    // handle no longer has a live connection to unpause.
+                    if !matches!(
+                        ctx.state.lock().unwrap().result,
+                        RequestResult::InProgress { .. }
+                    ) {
+                        continue;
+                    }
                     if let Err(e) =
                         handle.with_error_message(|e| e.as_raw_easy_mut().unpause_recv())
                     {

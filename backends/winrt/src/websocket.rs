@@ -16,6 +16,9 @@ use crate::error::IntoNyquestResult;
 use crate::uri::build_uri;
 use crate::url::{is_ws_uri, map_http_to_ws_uri};
 
+// WinRT delivers partial messages, so this bounds pending events, not bytes.
+pub(crate) const RECEIVE_QUEUE_CAPACITY: usize = 4;
+
 pub(crate) enum Received {
     Message {
         message_type: SocketMessageType,

@@ -17,7 +17,11 @@ Another benefit of this crate is handling async runtime requirements even in blo
 - Its async variant requires a tokio runtime
 - Its blocking variant panics when used inside a tokio runtime
 
-While mixing async and blocking code is generally discouraged, some situations make it unavoidable. In these cases, nyquest-backend-reqwest helps by isolating the reqwest client from your application's async runtime through internal runtime management. Additionally, nyquest-backend-reqwest supports non-tokio async runtimes like async-std.
+On native targets, this backend can run under other executors such as async-std.
+It reuses the multi-thread Tokio runtime active when the client first needs one,
+or creates its own if none is available. If it reuses your runtime, keep that
+runtime alive while using the client, its responses or its WebSockets, even if
+you move them to a different executor.
 
 ## Features
 
@@ -27,13 +31,17 @@ While mixing async and blocking code is generally discouraged, some situations m
 - **blocking-stream**: Enable blocking interface and streaming upload/download support using reqwest's blocking client on a background thread
 - **multipart**: Enable multipart form support
 - **cookies**: Enable cookie management support
+- **progress**: Report native transfer progress. Byte bodies remain replayable
+  for redirects and report their upload size once a response arrives. Streaming
+  bodies report progress as reqwest consumes the stream.
 - **async-ws**: Enable async WebSocket support through `tokio-tungstenite`
 - **blocking-ws**: Enable blocking WebSocket support through `tokio-tungstenite` (blocking WebSockets are unavailable on WASM)
 - **charset**: Enable charset conversion support using the `encoding_rs` crate
 
-On WASM targets, cookie management through the blocking client is backed by the synchronous
-`document.cookie` API. It is therefore scoped to the current document's origin, and cookies
-obtained that way carry no attribute metadata (expiry, HttpOnly, Secure).
+On WASM targets, cookie management is limited to the current document.
+Passing another URL does not switch the browser's cookie scope. The async client
+uses the Cookie Store API. The blocking client uses `document.cookie`, which
+provides no attribute metadata (expiry, HttpOnly, Secure).
 
 ### TLS features
 

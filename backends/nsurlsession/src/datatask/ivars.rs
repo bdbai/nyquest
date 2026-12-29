@@ -3,7 +3,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::Arc;
 use std::sync::Mutex;
 
-use arc_swap::{ArcSwapAny, ArcSwapOption};
+use arc_swap::ArcSwapAny;
+#[cfg(feature = "progress")]
+use arc_swap::ArcSwapOption;
 use nyquest_interface::Error as NyquestError;
 #[cfg(feature = "progress")]
 use nyquest_interface::ProgressReporter;

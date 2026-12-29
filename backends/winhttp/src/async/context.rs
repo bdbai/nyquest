@@ -109,32 +109,24 @@ impl RequestContext {
         }
     }
 
-    /// Sets the state without waking or clearing the waker.
-    /// Use this when you want to update the state but keep the waker for later notification.
-    #[allow(dead_code)]
-    pub(crate) fn set_state_no_wake(&self, state: RequestState) {
-        self.inner.lock().unwrap().state = state;
-    }
-
-    /// Transitions state from expected to new state and wakes the waker if successful.
+    /// Publishes the new state before waking the waiting task.
     pub(crate) fn transition_state(&self, to: RequestState) {
         let mut inner = self.inner.lock().unwrap();
         inner.state = to;
-        inner.waker.wake_by_ref();
+        Self::wake(inner);
     }
 
-    pub(crate) fn set_send_complete(&self) {
-        let mut inner = self.inner.lock().unwrap();
-        inner.buffer = Cow::Borrowed(&[]);
-        inner.state = RequestState::HeadersSent;
-        inner.waker.wake_by_ref();
+    fn wake(inner: std::sync::MutexGuard<'_, RequestContextInner>) {
+        let waker = inner.waker.clone();
+        drop(inner);
+        waker.wake();
     }
 
     pub(crate) fn set_write_complete(&self, bytes_written: usize) {
         let mut inner = self.inner.lock().unwrap();
         inner.buffer_range.end += bytes_written;
         inner.state = RequestState::WriteComplete;
-        inner.waker.wake_by_ref();
+        Self::wake(inner);
     }
 
     /// # Safety
@@ -149,22 +141,17 @@ impl RequestContext {
             inner.buffer_range = new_start..(new_start + bytes_read);
             inner.state = RequestState::HeadersReceived
         }
-        inner.waker.wake_by_ref();
+        Self::wake(inner);
     }
 
     /// Sets an error and transitions to error state.
     pub(crate) fn set_error(&self, error: WinHttpError) {
         let mut inner = self.inner.lock().unwrap();
         inner.error = Some(error);
-        inner.waker.wake_by_ref();
+        Self::wake(inner);
     }
 
-    /// Takes the error if one occurred.
-    pub(crate) fn take_error(&self) -> Option<WinHttpError> {
-        self.inner.lock().unwrap().error.take()
-    }
-
-    /// Sets the request body data. This must be kept alive until SENDREQUEST_COMPLETE.
+    /// Keep the inline body in the callback context until headers arrive or the handle closes.
     pub(crate) fn set_body(&self, body: Cow<'static, [u8]>) {
         self.inner.lock().unwrap().buffer = body;
     }

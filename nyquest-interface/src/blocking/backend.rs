@@ -54,7 +54,11 @@ pub trait BlockingClient: Clone + Send + Sync + 'static {
         _uri: std::borrow::Cow<'static, str>,
         _protocols: Vec<std::borrow::Cow<'static, str>>,
     ) -> crate::WebSocketResult<super::websocket::WebSocket> {
-        panic!("WebSocket is not supported by this backend")
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "WebSocket is not supported by this backend",
+        )
+        .into())
     }
 
     /// Adds a cookie for the given URL.

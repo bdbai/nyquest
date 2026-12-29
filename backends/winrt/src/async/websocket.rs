@@ -20,7 +20,7 @@ use crate::r#async::timer_ext::AsyncTimeoutExt;
 use crate::timer::Timer;
 use crate::websocket::{
     detach_writer, extract_negotiated_protocol, finalize_message, prepare_send_message,
-    read_fragment, ws_error, ws_error_context, DetachableWriter, Received,
+    read_fragment, ws_error, ws_error_context, DetachableWriter, Received, RECEIVE_QUEUE_CAPACITY,
 };
 
 struct AsyncSocket {
@@ -48,7 +48,7 @@ pub(super) async fn connect_async(
         .max_response_buffer_size
         .map(|size| usize::try_from(size).unwrap_or(usize::MAX));
 
-    let (tx, rx) = mpsc::sync_channel(4);
+    let (tx, rx) = mpsc::sync_channel(RECEIVE_QUEUE_CAPACITY);
     let ws = Arc::new(AsyncSocket {
         websocket: ws,
         waker: AtomicWaker::new(),
@@ -228,8 +228,9 @@ impl Sink<WebSocketMessage> for AsyncSender {
 }
 
 struct AsyncReceiver {
-    ws: Arc<AsyncSocket>,
+    // Disconnect a full queue before the last socket reference can close it.
     rx: Receiver<Received>,
+    ws: Arc<AsyncSocket>,
     max_size: Option<usize>,
     bytes: Vec<u8>,
     /// Set once a close frame or a fatal error has been yielded;

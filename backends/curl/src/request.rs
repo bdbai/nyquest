@@ -70,6 +70,8 @@ pub fn populate_options(
     if let Some(user_agent) = options.user_agent.as_deref() {
         raw.as_mut().set_useragent(user_agent)?;
     }
+    // libcurl does not support sharing HSTS across concurrent threads.
+    raw.as_mut().enable_hsts()?;
     if options.use_cookies {
         raw.as_mut().set_cookiefile("")?;
     }

@@ -65,7 +65,13 @@ pub trait AsyncClient: Clone + Send + Sync + 'static {
         _uri: std::borrow::Cow<'static, str>,
         _protocols: Vec<std::borrow::Cow<'static, str>>,
     ) -> impl Future<Output = crate::WebSocketResult<super::websocket::WebSocket>> + Send {
-        async { panic!("WebSocket is not supported by this backend") }
+        async {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                "WebSocket is not supported by this backend",
+            )
+            .into())
+        }
     }
 
     /// Adds a cookie for the given URL.
