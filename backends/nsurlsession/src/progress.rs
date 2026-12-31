@@ -15,7 +15,8 @@
 use nyquest_interface::Progress;
 
 /// Value of `NSURLSessionTransferSizeUnknown`.
-pub const TRANSFER_SIZE_UNKNOWN: i64 = -1;
+#[cfg(test)]
+const TRANSFER_SIZE_UNKNOWN: i64 = -1;
 
 /// Normalizes an expected byte count: `NSURLSessionTransferSizeUnknown`
 /// (and any negative value) maps to `None`.

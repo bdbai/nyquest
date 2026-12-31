@@ -154,9 +154,11 @@ update this file when the design intentionally changes.
 
 ## Verification / CI
 
-- Required before finishing: `cargo fmt --check`, full `cargo check`,
-  `clippy` with `-D warnings`, relevant `cargo test` /
-  `nyquest-backend-tests` suites.
+- Select the package with `-p <package>` when running Cargo commands. Building
+  unrelated packages together can unify incompatible `nyquest-interface` features.
+- Before finishing, run formatting checks, `cargo check`, Clippy with
+  `-D warnings` and relevant tests for the affected packages. Run
+  `nyquest-backend-tests` with one backend at a time.
 - `cargo-hack` powerset must pass per target, including odd combos like
   `url`-only on nsurlsession. Gate feature-gated mods only on that feature +
   platform (e.g. `url_backend` on `all(target_vendor = "apple", feature = "url")`,
@@ -182,6 +184,9 @@ update this file when the design intentionally changes.
   cancel reentry), sender lifetime independent of `Client` drop.
 - WASM `!Send` browser types go through existing `SendWrapper` (interface
   requires `Send + 'static`).
+- When reqwest reuses an ambient Tokio runtime, the caller keeps it alive.
+- Bound pending WebSocket receive queues. After a WebSocket error, further
+  operations on either half are unspecified. The blocking iterator still fuses.
 - Backend threads never execute user-provided callbacks (progress, etc.).
 - Progress design: support blocking+async and upload+download; expose GCD of
   backend progress; `nyquest-interface` stays channel/sync-free abstraction.

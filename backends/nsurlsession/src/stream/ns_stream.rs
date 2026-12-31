@@ -147,7 +147,7 @@ impl InputStream {
             return 0;
         };
         if data.is_empty() {
-            if !ivars.eof.swap(true, Ordering::SeqCst) && stream_buffer.len() == 0 {
+            if !ivars.eof.swap(true, Ordering::SeqCst) && stream_buffer.is_empty() {
                 self.notify_stream_state();
             }
             return 0;
@@ -186,7 +186,7 @@ impl InputStream {
                         let ivars = this.ivars();
                         let stream_buffer = ivars.stream_buffer.lock().unwrap();
                         match &*stream_buffer {
-                            Ok(buffer) if buffer.len() > 0 => NSStreamEvent::HasBytesAvailable,
+                            Ok(buffer) if !buffer.is_empty() => NSStreamEvent::HasBytesAvailable,
                             Ok(_) if ivars.eof.load(Ordering::SeqCst) => {
                                 NSStreamEvent::EndEncountered
                             }
@@ -194,9 +194,9 @@ impl InputStream {
                             Err(_) => NSStreamEvent::ErrorOccurred,
                         }
                     };
-                    let delegate: &ProtocolObject<dyn NSStreamDelegate> = &*delegate;
+                    let delegate: &ProtocolObject<dyn NSStreamDelegate> = &delegate;
                     let stream = this.as_super();
-                    delegate.stream_handleEvent(&stream, event);
+                    delegate.stream_handleEvent(stream, event);
                 }),
             );
         }

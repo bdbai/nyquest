@@ -160,20 +160,10 @@ impl<S> Body<S> {
 #[macro_export]
 macro_rules! body_form {
     ($($key:expr => $value:expr),* $(,)?) => {
-        ::nyquest::Body::form({
-            let kvp: [(
-                ::std::borrow::Cow<'static, str>,
-                ::std::borrow::Cow<'static, str>,
-            ); _] = [
-                $(
-                    (
-                        ::std::convert::Into::<::std::borrow::Cow<'static, str>>::into($key),
-                        ::std::convert::Into::<::std::borrow::Cow<'static, str>>::into($value)
-                    ),
-                )*
-            ];
-            kvp
-        })
+        $crate::Body::form([$((
+            ::std::convert::Into::<::std::borrow::Cow<'static, str>>::into($key),
+            ::std::convert::Into::<::std::borrow::Cow<'static, str>>::into($value),
+        ),)*])
     };
 }
 

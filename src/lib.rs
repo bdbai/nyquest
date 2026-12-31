@@ -155,7 +155,15 @@ pub mod r#async;
 pub mod blocking;
 pub mod client;
 pub mod header;
+#[cfg(feature = "progress")]
+mod progress;
 mod status;
+
+#[cfg(any(feature = "url", feature = "async", feature = "blocking"))]
+#[cold]
+pub(crate) fn missing_backend() -> ! {
+    panic!("No backend registered. Please find a backend crate (e.g. nyquest-preset) and call the `register` method at program startup.")
+}
 
 #[cfg(feature = "blocking")]
 #[cfg_attr(docsrs, doc(cfg(feature = "blocking")))]
@@ -173,7 +181,7 @@ pub use error::{Error, Result};
 #[cfg(feature = "progress")]
 #[cfg_attr(docsrs, doc(cfg(feature = "progress")))]
 #[doc(inline)]
-pub use nyquest_interface::{Progress, ProgressReporter};
+pub use progress::Progress;
 #[cfg(feature = "async")]
 #[cfg_attr(docsrs, doc(cfg(feature = "async")))]
 pub use r#async::client::AsyncClient;

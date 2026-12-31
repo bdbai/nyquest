@@ -80,19 +80,15 @@ unsafe fn handle_callback(
 
 /// Handles WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE.
 fn handle_send_complete(ctx: &RequestContext) {
-    // Read the inline body length before it is released below. A
-    // non-streaming body is handed to WinHTTP inline with the send request,
-    // so its transfer completes here (streaming bodies leave an empty buffer
-    // and report per chunk when their writes complete).
     #[cfg(feature = "progress")]
-    let (_, body_len) = ctx.get_body_ptr();
-    ctx.set_send_complete();
-    #[cfg(feature = "progress")]
-    ctx.report_uploaded(body_len as u64);
+    ctx.report_uploaded(ctx.get_body_ptr().1 as u64);
+    ctx.transition_state(RequestState::HeadersSent);
 }
 
 /// Handles WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE.
 fn handle_headers_available(ctx: &RequestContext) {
+    // WinHTTP can replay the inline body for authentication or redirects.
+    ctx.set_body(Default::default());
     ctx.transition_state(RequestState::HeadersReceived);
 }
 
@@ -171,4 +167,20 @@ pub(crate) fn setup_session_callback(
         )?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inline_body_remains_available_until_response_headers() {
+        let ctx = RequestContext::new();
+        ctx.set_body(std::borrow::Cow::Owned(b"replayable".to_vec()));
+        let sent = ctx.get_body_ptr();
+        handle_send_complete(&ctx);
+        assert_eq!(ctx.get_body_ptr(), sent);
+        handle_headers_available(&ctx);
+        assert_eq!(ctx.get_body_ptr().1, 0);
+    }
 }

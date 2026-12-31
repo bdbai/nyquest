@@ -9,6 +9,9 @@ libcurl backend for [`nyquest`].
 **Note**: HTTP support requires libcurl **7.68.0** or later. WebSocket support requires
 libcurl **8.16.0** or later because it uses `CURLOPT_READFUNCTION`.
 
+When libcurl supports HSTS, each easy handle keeps its own in-memory HSTS cache.
+Requests on different handles of the same client do not inherit each other's policies.
+
 ## Features
 
 - `ssl`: Enable SSL support. This is enabled by default.

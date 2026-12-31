@@ -145,39 +145,39 @@ async fn execute_request_with_progress(
     let tracker = ProgressTracker::new(progress, upload_total);
     #[cfg(feature = "blocking-stream")]
     let tracker_for_streams = tracker.clone();
-    let tracker_for_bytes = tracker.clone();
-    let request_builder = this.inner.request_with_bytes_progress(
-        req,
-        |stream| {
-            #[cfg(feature = "blocking-stream")]
-            {
-                use nyquest_interface::blocking::BoxedStream;
-                let size = match &stream {
-                    BoxedStream::Sized { content_length, .. } => Some(*content_length),
-                    BoxedStream::Unsized { .. } => None,
-                };
-                (
-                    reqwest::Body::wrap(stream::BlockingStreamBody::new_with_progress(
-                        stream,
-                        Some(tracker_for_streams.clone()),
-                    )),
-                    size,
-                )
-            }
-            #[cfg(not(feature = "blocking-stream"))]
-            {
-                let _ = stream;
-                unreachable!("blocking-stream feature is disabled")
-            }
-        },
-        Some(&tracker_for_bytes),
-    )?;
+    // Preserve reqwest's reusable byte body for 307/308 redirects.
+    let inline = matches!(req.body, Some(nyquest_interface::Body::Bytes { .. }));
+    let request_builder = this.inner.request(req, |stream| {
+        #[cfg(feature = "blocking-stream")]
+        {
+            use nyquest_interface::blocking::BoxedStream;
+            let size = match &stream {
+                BoxedStream::Sized { content_length, .. } => Some(*content_length),
+                BoxedStream::Unsized { .. } => None,
+            };
+            (
+                reqwest::Body::wrap(stream::BlockingStreamBody::new_with_progress(
+                    stream,
+                    Some(tracker_for_streams.clone()),
+                )),
+                size,
+            )
+        }
+        #[cfg(not(feature = "blocking-stream"))]
+        {
+            let _ = stream;
+            unreachable!("blocking-stream feature is disabled")
+        }
+    })?;
 
     let response = request_builder
         .send()
         .await
         .map_err(ReqwestBackendError::Reqwest)?;
 
+    if inline {
+        tracker.add_uploaded(upload_total.unwrap_or_default());
+    }
     Ok(ReqwestBlockingResponse::new_with_progress(
         response,
         this.inner.max_response_buffer_size,

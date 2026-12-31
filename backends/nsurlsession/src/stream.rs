@@ -18,6 +18,7 @@ cfg_if::cfg_if! {
 }
 
 pub enum DataOrStream<S> {
+    #[cfg(feature = "multipart")]
     Data(Vec<u8>),
     Stream(S),
 }

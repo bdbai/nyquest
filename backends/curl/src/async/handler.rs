@@ -17,6 +17,8 @@ pub(crate) struct AsyncHandler {
     pub(crate) pause: Option<EasyPause>,
     #[cfg(feature = "progress")]
     pub(crate) progress: Option<Arc<dyn ProgressReporter>>,
+    #[cfg(feature = "progress")]
+    pub(super) chunked_uploaded: Option<u64>,
 }
 
 struct AsyncHandlerRef<'a> {
@@ -98,7 +100,13 @@ impl EasyCallback for AsyncHandler {
                 .req_streams
                 .get_mut(0)
                 .ok_or(curl::easy::ReadError::Abort)?;
-            stream.read(buf, inner.ctx)
+            let n = stream.read(buf, inner.ctx)?;
+            drop(state);
+            #[cfg(feature = "progress")]
+            if let Some(count) = &mut self.chunked_uploaded {
+                *count = count.saturating_add(n as u64);
+            }
+            Ok(n)
         }
         #[cfg(not(feature = "async-stream"))]
         Err(curl::easy::ReadError::Abort)
@@ -130,7 +138,12 @@ impl EasyCallback for AsyncHandler {
     #[cfg(feature = "progress")]
     fn report_progress(&self, dltotal: i64, dlnow: i64, ultotal: i64, ulnow: i64) {
         if let Some(progress) = &self.progress {
-            progress.report(make_progress(dltotal, dlnow, ultotal, ulnow));
+            let mut snapshot = make_progress(dltotal, dlnow, ultotal, ulnow);
+            // libcurl includes HTTP chunk framing in ulnow.
+            if let Some(uploaded) = self.chunked_uploaded {
+                snapshot.uploaded = uploaded;
+            }
+            progress.report(snapshot);
         }
     }
 }

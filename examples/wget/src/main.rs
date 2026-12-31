@@ -114,16 +114,12 @@ fn download(
 
     let mut body = res.into_read();
     if to_file {
-        // Truncate any existing file, like `curl -O` does.
-        let mut file = File::create(&file_name)?;
-        // Reserve disk space up front when the response size is known.
-        if let Some(total) = content_length {
-            file.set_len(total)?;
-        }
-        let downloaded = io::copy(&mut body, &mut file)?;
-        // Drop the unwritten tail if the transfer ended early.
-        file.set_len(downloaded)?;
-        file.flush()?;
+        let mut file = File::create_new(&file_name)?;
+        let result = io::copy(&mut body, &mut file).and_then(|count| file.flush().map(|()| count));
+        drop(file);
+        let downloaded = result.inspect_err(|_| {
+            let _ = std::fs::remove_file(&file_name);
+        })?;
         Ok(format!("Saved to {file_name} ({downloaded} bytes)"))
     } else {
         let mut stdout = io::stdout().lock();
@@ -139,18 +135,49 @@ fn guess_file_name(url: &str, content_disposition: &[String]) -> String {
     if let Some(name) = content_disposition
         .iter()
         .filter_map(|h| file_name_from_content_disposition(h))
-        .next()
+        .find(|name| safe_file_name(name))
     {
         return name.to_owned();
     }
     // Platform-backed parsing handles percent-decoding normalization,
     // trailing slashes, and query/fragment stripping.
     if let Ok(parsed) = nyquest::Url::parse(url) {
-        if let Some(name) = parsed.path().rsplit('/').next().filter(|s| !s.is_empty()) {
+        if let Some(name) = parsed
+            .path()
+            .rsplit('/')
+            .next()
+            .filter(|s| safe_file_name(s))
+        {
             return name.to_owned();
         }
     }
     "index.html".to_owned()
+}
+
+// Accept a single file name on both Windows and Unix, including for URL fallbacks.
+fn safe_file_name(name: &str) -> bool {
+    if name.is_empty()
+        || name.ends_with(['.', ' '])
+        || name.contains(['/', '\\', ':'])
+        || name.chars().any(char::is_control)
+    {
+        return false;
+    }
+    // Windows reserves device names even with an extension.
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap()
+        .trim_end()
+        .to_ascii_uppercase();
+    !matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) && !matches!(
+        stem.strip_prefix("COM")
+            .or_else(|| stem.strip_prefix("LPT")),
+        Some("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³")
+    )
 }
 
 fn file_name_from_content_disposition(header: &str) -> Option<&str> {
@@ -188,6 +215,29 @@ mod tests {
                 &["attachment; filename=\"b.tar.gz\"".into()],
             ),
             "b.tar.gz"
+        );
+        // Unsafe header names fall back to the URL, which must also be safe.
+        for name in [
+            "../parent.txt",
+            r"..\parent.txt",
+            "/absolute",
+            r"C:\other.txt",
+            ".",
+            "..",
+            "NUL.txt",
+            "con",
+            "lpt2.log",
+            "name:stream",
+        ] {
+            let header = format!("attachment; filename=\"{name}\"");
+            assert_eq!(
+                guess_file_name("https://example.test/fallback", &[header]),
+                "fallback"
+            );
+        }
+        assert_eq!(
+            guess_file_name("https://example.test/NUL.txt", &[]),
+            "index.html"
         );
         // Nothing usable falls back to index.html.
         assert_eq!(guess_file_name("https://example.com/", &[]), "index.html");

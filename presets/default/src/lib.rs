@@ -11,9 +11,10 @@
 //!
 //! ## Quick Start
 //!
-//! Add the following at your program startup:
+//! Unless `auto-register` is enabled, call `register` at program startup.
 //! ```rust
-//! nyquest_backend::register();
+//! # #[cfg(not(feature = "auto-register"))]
+//! nyquest_preset::register();
 //! ```
 //! Based on the target platform, a [`nyquest`] backend will be registered as the default. Refer to
 //! the documentation of [`nyquest`] for usages.

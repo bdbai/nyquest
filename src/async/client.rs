@@ -49,7 +49,7 @@ impl ClientBuilder {
         Ok(AsyncClient {
             client: BACKEND
                 .get()
-                .expect("No backend registered. Please find a backend crate (e.g. nyquest-preset) and call the `register` method at program startup.")
+                .unwrap_or_else(|| crate::missing_backend())
                 .create_async_client(self.options)
                 .await?,
         })
@@ -84,8 +84,7 @@ impl AsyncClient {
         impl Future<Output = crate::Result<Response>> + Send,
         crate::ProgressStream,
     ) {
-        let stream = crate::r#async::progress::ProgressStream::new();
-        let reporter = stream.progress_reporter().clone();
+        let (stream, reporter) = crate::ProgressStream::new();
         let client = self.client.clone();
         let fut = async move {
             let res = client

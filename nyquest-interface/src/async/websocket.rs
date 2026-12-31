@@ -65,12 +65,8 @@ pub struct WebSocketSender {
 /// `Some(Ok(`[`WebSocketMessage::Close`]`))`. Every subsequent `poll_next` returns
 /// `Poll::Ready(None)`: the stream is fused after the close frame.
 ///
-/// A fatal transport failure is delivered once as `Some(Err(_))`, after which the
-/// stream likewise terminates with `None`. Recoverable per-message failures
-/// ([`WebSocketError::MessageTooLarge`], invalid UTF-8 payloads) are also delivered
-/// as `Some(Err(_))` but do not necessarily terminate the stream; whether further
-/// messages can be received afterwards is backend-defined, so applications should
-/// treat the connection as unusable after any error.
+/// After `Some(Err(_))`, including [`WebSocketError::MessageTooLarge`], treat
+/// the connection as closed. Further operations on either half are unspecified.
 pub struct WebSocketReceiver {
     pub(crate) inner: Pin<Box<dyn AnyAsyncWebSocketReceiver>>,
 }
@@ -81,11 +77,9 @@ pub struct WebSocketReceiver {
 /// to provide incoming messages. This trait is automatically implemented for all
 /// such streams.
 ///
-/// Implementations must yield at most one [`WebSocketMessage::Close`] message;
-/// after it (or after a fatal transport error), `poll_next` must return
-/// `Poll::Ready(None)`. Per-message failures such as
-/// [`WebSocketError::MessageTooLarge`] may be yielded as `Some(Err(_))` without
-/// terminating the stream.
+/// Implementations must yield at most one [`WebSocketMessage::Close`] message.
+/// After it, `poll_next` must return `Poll::Ready(None)`. Behavior after
+/// `Some(Err(_))` is unspecified.
 pub trait AsyncWebSocketReceiver:
     Stream<Item = WebSocketResult<WebSocketMessage>> + Send + 'static
 {

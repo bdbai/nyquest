@@ -1569,7 +1569,6 @@ dependencies = [
  "iconv-native",
  "js-sys",
  "mime",
- "nyquest-backend-tests",
  "nyquest-interface",
  "percent-encoding",
  "pin-project-lite",

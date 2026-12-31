@@ -2,8 +2,6 @@
 
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(feature = "progress")]
-use std::sync::Arc;
 
 use arc_swap::ArcSwapAny;
 use block2::DynBlock;
@@ -182,8 +180,9 @@ impl DataTaskDelegate {
         completion_handler: &DynBlock<dyn Fn(*mut NSURLRequest)>,
     ) {
         let ivars = &self.ivars().redirects_allowed;
+        #[allow(deprecated)] // try_update requires Rust 1.95.
         let allowed = ivars
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
             .is_ok();
         if allowed {
             completion_handler.call((request as *const _ as _,));

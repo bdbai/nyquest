@@ -7,8 +7,7 @@ use curl::ShareError;
 use curl_sys::{
     curl_lock_access, curl_lock_data, curl_lock_function, curl_unlock_function, CURL,
     CURLOPT_SHARE, CURLSHE_OK, CURLSHOPT_LOCKFUNC, CURLSHOPT_SHARE, CURLSHOPT_UNLOCKFUNC,
-    CURLSHOPT_USERDATA, CURL_LOCK_DATA_CONNECT, CURL_LOCK_DATA_COOKIE, CURL_LOCK_DATA_DNS,
-    CURL_LOCK_DATA_SSL_SESSION,
+    CURLSHOPT_USERDATA, CURL_LOCK_DATA_COOKIE, CURL_LOCK_DATA_DNS, CURL_LOCK_DATA_SSL_SESSION,
 };
 use pin_project_lite::pin_project;
 
@@ -86,16 +85,15 @@ impl RawShare {
 
     fn init_options(&mut self) {
         pub const CURL_LOCK_DATA_PSL: curl_lock_data = 6;
-        pub const CURL_LOCK_DATA_HSTS: curl_lock_data = 7;
 
+        // Each multi owns its connection pool. libcurl does not support sharing
+        // connections between concurrent threads, even with lock callbacks.
         let raw = self.raw.as_ptr();
         unsafe {
             set_share_option(raw, CURLSHOPT_SHARE, CURL_LOCK_DATA_COOKIE).ok();
             set_share_option(raw, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS).ok();
             set_share_option(raw, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION).ok();
-            set_share_option(raw, CURLSHOPT_SHARE, CURL_LOCK_DATA_CONNECT).ok();
             set_share_option(raw, CURLSHOPT_SHARE, CURL_LOCK_DATA_PSL).ok();
-            set_share_option(raw, CURLSHOPT_SHARE, CURL_LOCK_DATA_HSTS).ok();
         };
     }
 

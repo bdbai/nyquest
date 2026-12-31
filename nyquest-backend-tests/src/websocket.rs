@@ -18,6 +18,7 @@ use tokio_tungstenite::{
 mod basic;
 mod client_options;
 mod concurrency;
+mod delivery;
 #[cfg(feature = "blocking")]
 mod iter;
 

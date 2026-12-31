@@ -11,6 +11,9 @@ use super::DataOrStream;
 /// Buffer size for chunked transfers.
 const CHUNK_BUFFER_SIZE: usize = 16 * 1024;
 
+// The wire range includes any chunk framing. Progress counts the payload only.
+type WriteBuffer = (Vec<u8>, Range<usize>, u64);
+
 /// Writes stream data to a WinHTTP request.
 pub(crate) struct StreamWriter<S> {
     /// Parts to write (data chunks or streams).
@@ -50,9 +53,9 @@ impl<S> StreamWriter<S> {
     pub fn poll_take_buffer(
         &mut self,
         mut read_cb: impl FnMut(&mut S, &mut [u8]) -> Poll<io::Result<usize>>,
-    ) -> Poll<io::Result<(Vec<u8>, Range<usize>)>> {
+    ) -> Poll<io::Result<WriteBuffer>> {
         if self.finished {
-            return Poll::Ready(Ok((Vec::new(), 0..0)));
+            return Poll::Ready(Ok((Vec::new(), 0..0, 0)));
         }
 
         let max_chunk_size = self.get_max_chunk_size();
@@ -80,6 +83,7 @@ impl<S> StreamWriter<S> {
             }
         };
 
+        let payload_len = range.len() as u64;
         if self.chunked {
             if range.is_empty() {
                 self.buffer.resize(5, 0);
@@ -89,7 +93,7 @@ impl<S> StreamWriter<S> {
                 decorate_buffer_for_chunked_encoding(&mut buf, &mut range);
             }
         }
-        Poll::Ready(Ok((buf, range)))
+        Poll::Ready(Ok((buf, range, payload_len)))
     }
 
     #[cfg(feature = "async-stream")]
@@ -100,7 +104,7 @@ impl<S> StreamWriter<S> {
             &mut [u8],
             &mut std::task::Context<'_>,
         ) -> Poll<io::Result<usize>>,
-    ) -> io::Result<(Vec<u8>, Range<usize>)> {
+    ) -> io::Result<WriteBuffer> {
         std::future::poll_fn(|cx| self.poll_take_buffer(|stream, buf| read_cb(stream, buf, cx)))
             .await
     }

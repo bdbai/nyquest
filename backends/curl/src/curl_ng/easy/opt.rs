@@ -3,6 +3,7 @@ use std::{
     ffi::{c_char, c_long},
     pin::Pin,
     ptr::null,
+    sync::LazyLock,
 };
 
 use crate::curl_ng::{
@@ -50,6 +51,21 @@ impl RawEasy {
         unsafe {
             self.setopt_long(curl_sys::CURLOPT_NOSIGNAL, no_signal as c_long)
                 .with_easy_context("setopt CURLOPT_NOSIGNAL")
+        }
+    }
+
+    pub fn enable_hsts(self: Pin<&mut Self>) -> Result<(), CurlCodeContext> {
+        const CURLOPT_HSTS_CTRL: curl_sys::CURLoption = curl_sys::CURLOPTTYPE_LONG + 299;
+        const CURLHSTS_ENABLE: c_long = 1;
+        static SUPPORTED: LazyLock<bool> = LazyLock::new(|| curl::Version::get().feature_hsts());
+
+        // HSTS is optional and only available since libcurl 7.74.0.
+        if !*SUPPORTED {
+            return Ok(());
+        }
+        unsafe {
+            self.setopt_long(CURLOPT_HSTS_CTRL, CURLHSTS_ENABLE)
+                .with_easy_context("setopt CURLOPT_HSTS_CTRL")
         }
     }
 

@@ -106,7 +106,6 @@ fn closed_error() -> WebSocketError {
 struct WasmSender {
     sink: SendWrapper<futures::stream::SplitSink<GlooWebSocket, GlooMessage>>,
     close_handle: SendWrapper<web_sys::WebSocket>,
-    closing: bool,
     close_sent: bool,
 }
 
@@ -121,7 +120,7 @@ impl Sink<WebSocketMessage> for WasmSender {
 
     fn poll_ready(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
         let this = self.get_mut();
-        if this.closing || this.close_sent {
+        if this.close_sent {
             return Poll::Ready(Err(closed_error()));
         }
         Pin::new(&mut *this.sink)
@@ -131,7 +130,7 @@ impl Sink<WebSocketMessage> for WasmSender {
 
     fn start_send(self: Pin<&mut Self>, item: WebSocketMessage) -> Result<(), Self::Error> {
         let this = self.get_mut();
-        if this.closing || this.close_sent {
+        if this.close_sent {
             return Err(closed_error());
         }
         if let WebSocketMessage::Close { code, reason } = item {
@@ -154,22 +153,16 @@ impl Sink<WebSocketMessage> for WasmSender {
             .map_err(map_send_error)
     }
 
-    fn poll_close(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        let this = self.get_mut();
-        this.closing = true;
-        if this.close_sent {
-            return Pin::new(&mut *this.sink)
-                .poll_flush(cx)
-                .map_err(map_send_error);
+    fn poll_close(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        if !self.close_sent {
+            // SplitSink may still hold a message queued by feed.
+            std::task::ready!(self.as_mut().poll_flush(cx))?;
+            self.as_mut().start_send(WebSocketMessage::Close {
+                code: 1000,
+                reason: String::new(),
+            })?;
         }
-        // Browser validates the code; 1000 with empty reason is always valid.
-        // Ignore failures here (e.g. already closing) to keep close idempotent,
-        // matching the non-wasm backend's poll_close semantics.
-        let _ = this.close_handle.close_with_code_and_reason(1000, "");
-        this.close_sent = true;
-        Pin::new(&mut *this.sink)
-            .poll_flush(cx)
-            .map_err(map_send_error)
+        Poll::Ready(Ok(()))
     }
 }
 
@@ -251,7 +244,6 @@ pub(crate) async fn connect_async(
         nyquest_interface::r#async::websocket::WebSocketSender::from_impl(WasmSender {
             sink: SendWrapper::new(sink),
             close_handle: SendWrapper::new(close_handle),
-            closing: false,
             close_sent: false,
         }),
         nyquest_interface::r#async::websocket::WebSocketReceiver::from_impl(WasmReceiver {

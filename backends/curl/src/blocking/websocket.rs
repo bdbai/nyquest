@@ -205,23 +205,30 @@ unsafe impl Send for BlockingReceiver {}
 
 impl nyquest_interface::blocking::websocket::BlockingWebSocketReceiver for BlockingReceiver {
     fn receive(&mut self) -> WebSocketResult<WebSocketMessage> {
-        let mut full_payload = vec![];
-        let mut frame_payload = vec![];
+        const MAX_GROWTH: usize = 64 * 1024;
+        let mut payload = Vec::<u8>::new();
+        let mut frame_start = 0;
         let mut is_frame_text = false;
 
         loop {
+            // Even a control frame needs writable space to consume its payload.
+            // Grow only when full, independently of the peer's declared length.
+            if payload.len() == payload.capacity() {
+                payload.reserve_exact(payload.len().clamp(1024, MAX_GROWTH));
+            }
+            let buffer = payload.spare_capacity_mut();
             let mut received = 0;
             let recv_step = {
                 let mut conn = self.connection.lock().unwrap();
                 let mut meta_ptr: *const CurlWsFrame = std::ptr::null();
                 let result = unsafe {
-                    let buffer = frame_payload.spare_capacity_mut();
-                    let ptr = if buffer.is_empty() {
-                        std::ptr::null_mut()
-                    } else {
-                        buffer.as_mut_ptr() as *mut c_void
-                    };
-                    curl_ws_recv(conn.raw(), ptr, buffer.len(), &mut received, &mut meta_ptr)
+                    curl_ws_recv(
+                        conn.raw(),
+                        buffer.as_mut_ptr().cast(),
+                        buffer.len(),
+                        &mut received,
+                        &mut meta_ptr,
+                    )
                 };
                 match result {
                     curl_sys::CURLE_OK => {
@@ -253,11 +260,10 @@ impl nyquest_interface::blocking::websocket::BlockingWebSocketReceiver for Block
                 is_frame_text = false;
             }
 
-            let frame_remaining = meta.bytesleft.try_into().unwrap_or(usize::MAX);
             if let Some(limit) = self.max_message_size {
-                let total_len = full_payload
+                let frame_remaining = meta.bytesleft.try_into().unwrap_or(usize::MAX);
+                let total_len = payload
                     .len()
-                    .saturating_add(frame_payload.len())
                     .saturating_add(received)
                     .saturating_add(frame_remaining);
                 if total_len > limit {
@@ -265,33 +271,28 @@ impl nyquest_interface::blocking::websocket::BlockingWebSocketReceiver for Block
                 }
             }
 
-            unsafe {
-                frame_payload.set_len(frame_payload.len() + received);
-            }
+            // SAFETY: On CURLE_OK libcurl initialized exactly `received` bytes
+            // in the spare capacity passed to curl_ws_recv.
+            unsafe { payload.set_len(payload.len() + received) };
 
             if meta.bytesleft > 0 {
-                frame_payload.reserve(meta.bytesleft.try_into().unwrap_or(usize::MAX));
                 continue;
             }
             if flags & CURLWS_CLOSE != 0 {
-                return Ok(decode_close_payload(&frame_payload));
+                // A close frame can interrupt a fragmented data message.
+                return Ok(decode_close_payload(&payload[frame_start..]));
             }
-
-            // At this point, we have a complete frame in `frame_payload`. Append it to `full_payload` and check if it's the last frame of the message.
-            full_payload.extend_from_slice(&frame_payload);
-            if flags & CURLWS_CONT == 0 {
-                if is_frame_text {
-                    return String::from_utf8(full_payload)
-                        .map(WebSocketMessage::Utf8)
-                        .map_err(|_| WebSocketError::Protocol("invalid UTF-8".into()));
-                } else {
-                    return Ok(WebSocketMessage::Bytes(full_payload));
-                }
-            } else {
-                // If it's a continuation frame, we need to receive the next frame.
-                frame_payload.clear();
+            if flags & CURLWS_CONT != 0 {
+                frame_start = payload.len();
                 continue;
             }
+            return if is_frame_text {
+                String::from_utf8(payload)
+                    .map(WebSocketMessage::Utf8)
+                    .map_err(|_| WebSocketError::Protocol("invalid UTF-8".into()))
+            } else {
+                Ok(WebSocketMessage::Bytes(payload))
+            };
         }
     }
 }

@@ -41,6 +41,8 @@ impl WinHttpBlockingClient {
             std::sync::Arc<dyn nyquest_interface::ProgressReporter>,
         >,
     ) -> NyquestResult<WinHttpBlockingResponse> {
+        // Drop the request handle before its inline body, including on errors.
+        let prepared_body = prepare_body(req.body, get_stream_content_length);
         // Create connection and request handles
         let url = concat_url(self.session.base_cwurl.as_deref(), &req.relative_uri)?;
         let (connection, request) = {
@@ -49,8 +51,7 @@ impl WinHttpBlockingClient {
             create_request(&self.session, &parsed_url, &method).into_nyquest()?
         };
 
-        // Prepare headers and body
-        let prepared_body = prepare_body(req.body, get_stream_content_length);
+        // Prepare headers
         let headers_str = prepare_additional_headers(
             &req.additional_headers,
             &self.session.options,
@@ -76,9 +77,8 @@ impl WinHttpBlockingClient {
             PreparedBody::None => unsafe {
                 request.send(std::ptr::null(), 0, 0).into_nyquest()?;
             },
-            // SAFETY: Since the request handle is in blocking mode, WinHTTP
-            // will not read the body data until send() returns.
-            PreparedBody::Complete { data, .. } => unsafe {
+            // SAFETY: WinHTTP can reuse this body until receive_response completes.
+            PreparedBody::Complete { ref data, .. } => unsafe {
                 request.send(data.as_ptr(), data.len(), 0).into_nyquest()?;
                 #[cfg(feature = "progress")]
                 if let Some(tracker) = &progress_tracker {
@@ -87,11 +87,13 @@ impl WinHttpBlockingClient {
             },
             #[cfg(feature = "blocking-stream")]
             PreparedBody::Stream { stream_parts, .. } => {
-                let uploaded = self.send_streaming_request(&request, stream_parts, body_len)?;
-                #[cfg(feature = "progress")]
-                if let Some(tracker) = &progress_tracker {
-                    tracker.add_uploaded(uploaded);
-                }
+                self.send_streaming_request(
+                    &request,
+                    stream_parts,
+                    body_len,
+                    #[cfg(feature = "progress")]
+                    progress_tracker.as_deref(),
+                )?;
             }
             #[cfg(not(feature = "blocking-stream"))]
             PreparedBody::Stream { .. } => {
@@ -197,7 +199,8 @@ impl WinHttpBlockingClient {
         request: &crate::handle::RequestHandle,
         stream_parts: Vec<DataOrStream<BoxedStream>>,
         content_length: Option<u64>,
-    ) -> NyquestResult<u64> {
+        #[cfg(feature = "progress")] tracker: Option<&WinHttpProgressTracker>,
+    ) -> NyquestResult<()> {
         use crate::error::WinHttpResultExt as _;
 
         let mut writer = if let Some(len) = content_length {
@@ -208,12 +211,11 @@ impl WinHttpBlockingClient {
             StreamWriter::new(stream_parts, true)
         };
 
-        let mut total_written = 0u64;
         while !writer.is_finished() {
             use std::io::Read as _;
             use std::task::Poll;
 
-            let (buf, mut range) = match writer
+            let (buf, mut range, _payload_len) = match writer
                 .poll_take_buffer(|stream, buf| Poll::Ready(stream.read(buf)))
             {
                 Poll::Ready(Ok(res)) => res,
@@ -226,12 +228,15 @@ impl WinHttpBlockingClient {
                 let data = &buf[range.start..range.end];
                 let written = unsafe { request.write_data(data).into_nyquest()? };
                 range.start += written as usize;
-                total_written += written as u64;
+            }
+            #[cfg(feature = "progress")]
+            if let Some(tracker) = tracker {
+                tracker.add_uploaded(_payload_len);
             }
             writer.advance(buf);
         }
 
-        Ok(total_written)
+        Ok(())
     }
 }
 

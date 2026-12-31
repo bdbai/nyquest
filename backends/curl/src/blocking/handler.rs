@@ -17,12 +17,18 @@ pub struct BlockingHandler {
     #[cfg(feature = "blocking-stream")]
     body_stream: Option<BoxedStream>,
     #[cfg(feature = "progress")]
+    chunked_uploaded: Option<u64>,
+    #[cfg(feature = "progress")]
     progress: Option<Arc<dyn ProgressReporter>>,
 }
 
 impl BlockingHandler {
     #[cfg(feature = "blocking-stream")]
     pub fn set_body_stream(&mut self, body_stream: BoxedStream) {
+        #[cfg(feature = "progress")]
+        if matches!(body_stream, BoxedStream::Unsized { .. }) {
+            self.chunked_uploaded = Some(0);
+        }
         self.body_stream = Some(body_stream);
     }
 
@@ -51,7 +57,13 @@ impl EasyCallback for BlockingHandler {
             return Ok(0);
         };
         match stream.read(data) {
-            Ok(n) => Ok(n),
+            Ok(n) => {
+                #[cfg(feature = "progress")]
+                if let Some(count) = &mut self.chunked_uploaded {
+                    *count = count.saturating_add(n as u64);
+                }
+                Ok(n)
+            }
             // FIXME: propagate IO errors
             Err(_e) => Err(ReadError::Abort),
         }
@@ -85,7 +97,12 @@ impl EasyCallback for BlockingHandler {
     #[cfg(feature = "progress")]
     fn report_progress(&self, dltotal: i64, dlnow: i64, ultotal: i64, ulnow: i64) {
         if let Some(progress) = &self.progress {
-            progress.report(make_progress(dltotal, dlnow, ultotal, ulnow));
+            let mut snapshot = make_progress(dltotal, dlnow, ultotal, ulnow);
+            // libcurl includes HTTP chunk framing in ulnow.
+            if let Some(uploaded) = self.chunked_uploaded {
+                snapshot.uploaded = uploaded;
+            }
+            progress.report(snapshot);
         }
     }
 }

@@ -112,29 +112,26 @@ impl AsyncClient for ReqwestAsyncClient {
         let mut stream_task_collection = stream::StreamTaskCollection::default();
         #[cfg(feature = "async-stream")]
         let tracker_for_streams = tracker.clone();
-        let tracker_for_bytes = tracker.clone();
-        let request_builder = self.inner.request_with_bytes_progress(
-            req,
-            |stream| {
-                #[cfg(feature = "async-stream")]
-                {
-                    use nyquest_interface::r#async::BoxedStream;
-                    let size = match &stream {
-                        BoxedStream::Sized { content_length, .. } => Some(*content_length),
-                        BoxedStream::Unsized { .. } => None,
-                    };
-                    let stream = stream_task_collection
-                        .add_stream_with_progress(stream, Some(tracker_for_streams.clone()));
-                    (reqwest::Body::wrap(stream), size)
-                }
-                #[cfg(not(feature = "async-stream"))]
-                {
-                    let _ = stream;
-                    unreachable!("async-stream feature is disabled")
-                }
-            },
-            Some(&tracker_for_bytes),
-        )?;
+        // Preserve reqwest's reusable byte body for 307/308 redirects.
+        let inline = matches!(req.body, Some(nyquest_interface::Body::Bytes { .. }));
+        let request_builder = self.inner.request(req, |stream| {
+            #[cfg(feature = "async-stream")]
+            {
+                use nyquest_interface::r#async::BoxedStream;
+                let size = match &stream {
+                    BoxedStream::Sized { content_length, .. } => Some(*content_length),
+                    BoxedStream::Unsized { .. } => None,
+                };
+                let stream = stream_task_collection
+                    .add_stream_with_progress(stream, Some(tracker_for_streams.clone()));
+                (reqwest::Body::wrap(stream), size)
+            }
+            #[cfg(not(feature = "async-stream"))]
+            {
+                let _ = stream;
+                unreachable!("async-stream feature is disabled")
+            }
+        })?;
 
         // Execute the request using shared runtime handling
         let req_task = pin!(execute_with_runtime_async(
@@ -155,8 +152,12 @@ impl AsyncClient for ReqwestAsyncClient {
         } else {
             unreachable!()
         };
+        let response = response?;
+        if inline {
+            tracker.add_uploaded(upload_total.unwrap_or_default());
+        }
         ReqwestAsyncResponse::new_with_progress(
-            response?,
+            response,
             self.inner.max_response_buffer_size,
             self.inner.managed_runtime.clone(),
             tracker,

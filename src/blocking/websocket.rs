@@ -68,6 +68,9 @@ impl WebSocketReceiver {
     }
 
     /// Receives the next message.
+    ///
+    /// Treat the connection as closed after any error. Further operations on
+    /// either half are unspecified.
     #[inline]
     pub fn receive(&mut self) -> WebSocketResult<WebSocketMessage> {
         self.inner

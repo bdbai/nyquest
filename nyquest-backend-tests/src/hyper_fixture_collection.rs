@@ -146,7 +146,7 @@ pub(crate) async fn spawn_service(
 
     tokio::spawn(async move {
         loop {
-            let (stream, _) = listener.accept().await.expect("accept failed");
+            let (stream, peer) = listener.accept().await.expect("accept failed");
             let io = TokioIo::new(stream);
             let collection = collection.clone();
 
@@ -155,7 +155,10 @@ pub(crate) async fn spawn_service(
                     // `service_fn` converts our function in a `Service`
                     .serve_connection(
                         io,
-                        service_fn(move |req| handle_service(collection.clone(), req)),
+                        service_fn(move |mut req: Request<_>| {
+                            req.extensions_mut().insert(peer);
+                            handle_service(collection.clone(), req)
+                        }),
                     )
                     .with_upgrades()
                     .await

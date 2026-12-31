@@ -67,6 +67,9 @@ pub trait BlockingWebSocketSender: Send + 'static {
 /// Backend implementation of a blocking WebSocket receiver.
 pub trait BlockingWebSocketReceiver: Send + 'static {
     /// Receives the next message.
+    ///
+    /// Treat the connection as closed after any error. Further operations on
+    /// either half are unspecified.
     fn receive(&mut self) -> WebSocketResult<WebSocketMessage>;
 }
 
@@ -78,6 +81,9 @@ impl WebSocketReceiver {
         }
     }
     /// Receives the next message.
+    ///
+    /// Treat the connection as closed after any error. Further operations on
+    /// either half are unspecified.
     pub fn receive(&mut self) -> WebSocketResult<WebSocketMessage> {
         self.inner.receive()
     }

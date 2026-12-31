@@ -47,6 +47,82 @@ MEDoShOvx94i
 -----END CERTIFICATE-----";
 
     #[test]
+    fn hsts_is_private_to_each_easy_handle() {
+        use std::ffi::{c_char, c_void};
+
+        nyquest_backend_curl::init();
+        // SAFETY: libcurl is initialized and the feature flags are in the first ABI version.
+        let features =
+            unsafe { (*curl_sys::curl_version_info(curl_sys::CURLVERSION_FIRST)).features };
+        if features & curl_sys::CURL_VERSION_HSTS == 0 {
+            return;
+        }
+
+        // Only the prefix of curl_hstsentry is needed. Keep the default expiry and flags.
+        #[repr(C)]
+        struct HstsEntry {
+            name: *mut c_char,
+            namelen: usize,
+        }
+        static READS: AtomicUsize = AtomicUsize::new(0);
+        unsafe extern "C" fn read_hsts(
+            _: *mut curl_sys::CURL,
+            entry: *mut HstsEntry,
+            _: *mut c_void,
+        ) -> i32 {
+            if READS.fetch_add(1, Ordering::Relaxed) != 0 {
+                return 1; // CURLSTS_DONE
+            }
+            let host = c"localhost".to_bytes_with_nul();
+            // SAFETY: libcurl supplies a writable hostname buffer for this callback.
+            unsafe {
+                if (*entry).namelen < host.len() {
+                    return 2; // CURLSTS_FAIL
+                }
+                std::ptr::copy_nonoverlapping(host.as_ptr().cast(), (*entry).name, host.len());
+            }
+            0 // CURLSTS_OK
+        }
+
+        struct SeedHsts;
+        impl HandleCustomizer for SeedHsts {
+            fn customize_handle(
+                &self,
+                mut handle: CurlHandle<'_>,
+            ) -> Result<(), nyquest_backend_curl::CurlCodeContext> {
+                const HSTS_READ: curl_sys::CURLoption = curl_sys::CURLOPTTYPE_FUNCTIONPOINT + 301;
+                // SAFETY: the callback has static lifetime and takes no user data.
+                let callback = read_hsts as unsafe extern "C" fn(_, _, _) -> _;
+                let code =
+                    unsafe { curl_sys::curl_easy_setopt(handle.as_raw(), HSTS_READ, callback) };
+                assert_eq!(code, curl_sys::CURLE_OK);
+                Ok(())
+            }
+        }
+
+        const PATH: &str = "/custom/curl/private-hsts";
+        let _fixture = register_fixture(PATH);
+        let backend = CurlBackend::customize(SeedHsts);
+        let client = nyquest::ClientBuilder::default()
+            .custom_backend(&backend)
+            .no_proxy()
+            .request_timeout(Duration::from_secs(3))
+            .build_blocking()
+            .unwrap();
+        let port = crate::TOKIO_RT
+            .block_on(crate::init_main_service_port())
+            .unwrap();
+        // Keep the first handle busy so the second request must use a different one.
+        let get = |host| NyquestRequest::get(format!("http://{host}:{port}{PATH}"));
+        let first = client.request(get("127.0.0.1")).unwrap();
+        assert_eq!(first.status(), 200);
+        assert!(READS.load(Ordering::Relaxed) > 0, "HSTS was not enabled");
+        // The first handle's localhost policy would upgrade this plain HTTP request to TLS.
+        let second = client.request(get("localhost")).unwrap();
+        assert_eq!(second.status(), 200);
+    }
+
+    #[test]
     fn customizer_runs_on_every_request_of_a_reused_handle() {
         struct CountingCustomizer {
             calls: Arc<AtomicUsize>,

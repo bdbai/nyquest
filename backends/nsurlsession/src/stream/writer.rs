@@ -55,10 +55,12 @@ impl<S> StreamWriter<S> {
             };
 
             match part {
+                #[cfg(feature = "multipart")]
                 DataOrStream::Data(_) if self.buffer_range.is_empty() => {
                     self.shift_part();
                     continue;
                 }
+                #[cfg(feature = "multipart")]
                 DataOrStream::Data(data) => {
                     break Ok(&data[self.buffer_range.clone()]);
                 }
@@ -117,6 +119,7 @@ impl<S> StreamWriter<S> {
 
 fn get_range_of_part<S>(part: Option<&DataOrStream<S>>) -> Range<usize> {
     match part {
+        #[cfg(feature = "multipart")]
         Some(DataOrStream::Data(data)) => 0..data.len(),
         Some(DataOrStream::Stream(_)) => 0..0,
         None => 0..0,

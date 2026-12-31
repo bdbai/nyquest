@@ -10,8 +10,8 @@ use curl::{
 use curl_sys::{
     curl_easy_setopt, curl_lock_access, curl_lock_data, curl_lock_function, curl_unlock_function,
     CURL, CURLE_OK, CURLOPT_SHARE, CURLSHE_OK, CURLSHOPT_LOCKFUNC, CURLSHOPT_SHARE,
-    CURLSHOPT_UNLOCKFUNC, CURLSHOPT_USERDATA, CURL_LOCK_DATA_CONNECT, CURL_LOCK_DATA_COOKIE,
-    CURL_LOCK_DATA_DNS, CURL_LOCK_DATA_SSL_SESSION,
+    CURLSHOPT_UNLOCKFUNC, CURLSHOPT_USERDATA, CURL_LOCK_DATA_COOKIE, CURL_LOCK_DATA_DNS,
+    CURL_LOCK_DATA_SSL_SESSION,
 };
 use nyquest_interface::Result as NyquestResult;
 
@@ -94,15 +94,12 @@ impl RawShare {
 
     fn init_options(&mut self) {
         pub const CURL_LOCK_DATA_PSL: curl_lock_data = 6;
-        pub const CURL_LOCK_DATA_HSTS: curl_lock_data = 7;
 
         unsafe {
             set_share_option(self.raw, CURLSHOPT_SHARE, CURL_LOCK_DATA_COOKIE).ok();
             set_share_option(self.raw, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS).ok();
             set_share_option(self.raw, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION).ok();
-            set_share_option(self.raw, CURLSHOPT_SHARE, CURL_LOCK_DATA_CONNECT).ok();
             set_share_option(self.raw, CURLSHOPT_SHARE, CURL_LOCK_DATA_PSL).ok();
-            set_share_option(self.raw, CURLSHOPT_SHARE, CURL_LOCK_DATA_HSTS).ok();
         };
     }
 

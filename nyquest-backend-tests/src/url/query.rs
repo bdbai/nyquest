@@ -53,9 +53,8 @@ fn test_with_query_pairs_roundtrip() {
     let base = parse("http://example.com/path?old=1#keep");
     // `with_query_pairs` replaces the query; the fragment is dropped by
     // the splice-and-reparse path (documented behavior).
-    let url = base
-        .with_query_pairs(&[("a", "1"), ("b", "hello world")])
-        .unwrap();
+    let pairs: &[(&str, &str)] = &[("a", "1"), ("b", "hello world")];
+    let url = base.with_query_pairs(pairs).unwrap();
     assert_eq!(url.query(), Some("a=1&b=hello+world"));
     assert_eq!(
         url.query_pairs(),
@@ -97,7 +96,7 @@ fn test_with_query_pairs_generic_types() {
     let owned = vec![("k".to_string(), "v".to_string())];
     let url = base.with_query_pairs(&owned).unwrap();
     assert_eq!(url.query_pairs(), vec![("k".to_string(), "v".to_string())]);
-    // Mixed `String` / `Cow<str>` as raised in review, by value.
+    // Mixed `String` / `Cow<str>` by value.
     let url = base
         .with_query_pairs(vec![(
             String::from("key"),
@@ -192,7 +191,7 @@ fn test_with_query_pairs_special_chars() {
 #[cfg(not(feature = "nsurlsession"))]
 fn test_with_query_pairs_plus_space() {
     let base = parse("http://example.com/");
-    let url = base.with_query_pairs(&[("k", "a+b c")]).unwrap();
+    let url = base.with_query_pairs([("k", "a+b c")]).unwrap();
     assert_eq!(url.query(), Some("k=a%2Bb+c"));
     assert_eq!(
         url.query_pairs(),
@@ -209,7 +208,7 @@ fn test_with_query_pairs_plus_space() {
 #[cfg(not(any(feature = "curl", feature = "winrt", feature = "nsurlsession")))]
 fn test_with_query_pairs_star_tilde() {
     let base = parse("http://example.com/");
-    let url = base.with_query_pairs(&[("k", "a*b~c")]).unwrap();
+    let url = base.with_query_pairs([("k", "a*b~c")]).unwrap();
     assert_eq!(url.query(), Some("k=a*b%7Ec"));
     assert_eq!(
         url.query_pairs(),

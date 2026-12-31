@@ -117,7 +117,6 @@ default-features = false
 features = ["form", "stream", "cookies"]
 
 [dev-dependencies]
-nyquest-backend-tests = { path = "../../nyquest-backend-tests" }
 tokio = { workspace = true, features = ["macros"] }
 futures = { workspace = true, features = ["executor"] }
 async-std = { version = "1.12", features = ["attributes"] }

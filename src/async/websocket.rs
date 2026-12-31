@@ -103,12 +103,8 @@ impl fmt::Debug for WebSocketSender {
 /// `Some(Ok(`[`WebSocketMessage::Close`]`))`. Every subsequent `poll_next` returns
 /// `Poll::Ready(None)`: the stream is fused after the close frame.
 ///
-/// A fatal transport failure is delivered once as `Some(Err(_))`, after which the
-/// stream likewise terminates with `None`. Recoverable per-message failures
-/// ([`WebSocketError::MessageTooLarge`], invalid UTF-8 payloads) are also delivered
-/// as `Some(Err(_))` but do not necessarily terminate the stream; whether further
-/// messages can be received afterwards is backend-defined, so applications should
-/// treat the connection as unusable after any error.
+/// After `Some(Err(_))`, including [`WebSocketError::MessageTooLarge`], treat
+/// the connection as closed. Further operations on either half are unspecified.
 pub struct WebSocketReceiver {
     inner: ws_impl::WebSocketReceiver,
 }

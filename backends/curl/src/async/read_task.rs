@@ -87,6 +87,11 @@ impl ReadTaskCollection {
             add_stream(&self.shared, true);
             Some(*content_length as i64)
         } else {
+            #[cfg(feature = "progress")]
+            {
+                use crate::request::AsCallbackMut as _;
+                easy.as_callback_mut().chunked_uploaded = Some(0);
+            }
             add_stream(&self.shared, false);
             None
         };
