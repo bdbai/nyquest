@@ -1,7 +1,7 @@
 [package]
 name = "nyquest-backend-nsurlsession"
 description = "NSURLSession backend for nyquest"
-version = "0.5.0"
+version = "0.6.0"
 authors.workspace = true
 categories.workspace = true
 edition.workspace = true
@@ -17,7 +17,16 @@ targets = ["x86_64-apple-darwin", "x86_64-apple-darwin", "aarch64-apple-ios"]
 rustdoc-args = ["--cfg", "docsrs"]
 
 [features]
-async = ["nyquest-interface/async", "dep:futures-util"]
+async = [
+    "nyquest-interface/async",
+    "dep:futures-util",
+    "dep:arc-swap",
+    "dep:block2",
+    "dep:objc2",
+    "dep:objc2-foundation",
+    "dep:objc2-core-foundation",
+    "dep:objc2-security",
+]
 async-stream = ["async", "nyquest-interface/async-stream"]
 async-ws = [
     "async",
@@ -26,32 +35,40 @@ async-ws = [
     "dep:futures-sink",
     "dep:futures-channel",
 ]
-blocking = ["nyquest-interface/blocking"]
+blocking = [
+    "nyquest-interface/blocking",
+    "dep:arc-swap",
+    "dep:block2",
+    "dep:objc2",
+    "dep:objc2-foundation",
+    "dep:objc2-core-foundation",
+    "dep:objc2-security",
+]
 blocking-stream = ["blocking", "nyquest-interface/blocking-stream"]
 blocking-ws = ["blocking", "nyquest-interface/blocking-ws"]
 multipart = ["nyquest-interface/multipart"]
 cookies = [
     "nyquest-interface/cookies",
-    "objc2-foundation/NSHTTPCookie",
-    "objc2-foundation/NSHTTPCookieStorage",
+    "objc2-foundation?/NSHTTPCookie",
+    "objc2-foundation?/NSHTTPCookieStorage",
 ]
 progress = ["nyquest-interface/progress"]
-url = ["nyquest-interface/url"]
+url = ["nyquest-interface/url", "dep:objc2", "dep:objc2-foundation"]
 
 [dependencies]
-nyquest-interface = { version = "0.5.0", path = "../../nyquest-interface", default-features = false }
 cfg-if.workspace = true
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+nyquest-interface = { version = "0.6.0", path = "../../nyquest-interface", default-features = false }
 futures-core = { workspace = true, optional = true, default-features = false, features = [
     "alloc",
 ] }
 futures-sink = { workspace = true, optional = true, default-features = false, features = [
     "alloc",
 ] }
-
-[target.'cfg(target_vendor = "apple")'.dependencies]
-block2 = { version = "0.6", default-features = false }
-objc2 = { version = "0.6", default-features = false }
-objc2-foundation = { version = "0.3.2", default-features = false, features = [
+block2 = { version = "0.6", optional = true, default-features = false }
+objc2 = { version = "0.6", optional = true, default-features = false }
+objc2-foundation = { version = "0.3.2", optional = true, default-features = false, features = [
     "alloc",
     "block2",
     "NSError",
@@ -76,10 +93,10 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = [
     "NSRunLoop",
     "NSOperation",
 ] }
-objc2-core-foundation = { version = "0.3", default-features = false, features = [
+objc2-core-foundation = { version = "0.3", optional = true, default-features = false, features = [
     "CFString",
 ] }
-objc2-security = { version = "0.3", default-features = false, features = [
+objc2-security = { version = "0.3", optional = true, default-features = false, features = [
     "objc2",
     "SecTrust",
 ] }
@@ -90,4 +107,4 @@ futures-util = { workspace = true, optional = true, default-features = false, fe
 futures-channel = { workspace = true, optional = true, default-features = false, features = [
     "alloc",
 ] }
-arc-swap = "1"
+arc-swap = { version = "1", optional = true }

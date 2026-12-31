@@ -16,7 +16,7 @@ keywords = ["http", "client", "native", "winhttp", "nsurlsession"]
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/bdbai/nyquest"
 rust-version = "1.85"
-exclude = [".vscode/*", ".github/*", "examples/README.md", "rustfmt.toml"]
+exclude = [".cargo/*", ".vscode/*", ".github/*", "examples/README.md", "rustfmt.toml"]
 
 [workspace.dependencies]
 futures = "0.3.31"
@@ -39,7 +39,7 @@ percent-encoding = "2"
 [package]
 name = "nyquest"
 description = "truly platform-native HTTP client library"
-version = "0.5.0"
+version = "0.6.0"
 authors.workspace = true
 categories.workspace = true
 edition.workspace = true
@@ -67,7 +67,7 @@ progress = ["nyquest-interface/progress"]
 url = ["nyquest-interface/url"]
 
 [dependencies]
-nyquest-interface = { version = "0.5.0", path = "nyquest-interface", default-features = false }
+nyquest-interface = { version = "0.6.0", path = "nyquest-interface", default-features = false }
 thiserror.workspace = true
 futures-core = { workspace = true, optional = true }
 
