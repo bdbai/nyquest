@@ -8,6 +8,7 @@ use nyquest_interface::client::ClientOptions;
 use nyquest_interface::ProgressReporter;
 use nyquest_interface::Result as NyquestResult;
 use timer_ext::BlockingTimeoutExt;
+#[cfg(feature = "blocking-stream")]
 use windows::Storage::Streams::{DataReader, InputStreamOptions};
 use windows::Web::Http::HttpCompletionOption;
 
@@ -28,6 +29,7 @@ use crate::timer::Timer;
 
 pub struct WinrtBlockingResponse {
     inner: WinrtResponse,
+    #[cfg(feature = "blocking-stream")]
     reader: Option<DataReader>,
 }
 
@@ -95,6 +97,7 @@ impl WinrtClient {
         }
         Ok(WinrtBlockingResponse {
             inner,
+            #[cfg(feature = "blocking-stream")]
             reader: None,
         })
     }
@@ -251,6 +254,7 @@ impl io::Read for WinrtBlockingResponse {
     }
 }
 
+#[cfg(feature = "blocking-stream")]
 impl WinrtBlockingResponse {
     fn reader_mut(&mut self) -> io::Result<&mut DataReader> {
         if self.reader.is_none() {

@@ -22,6 +22,8 @@ As an end application developer, consider Nyquest if you:
 - do not use an async runtime at all, or
 - do not want to pull in the whole hyper or reqwest stack hence to reduce the binary size.
 
+See the [binary size comparison with reqwest and ureq](https://gist.github.com/bdbai/9e934256521f4b609020eb84928a54ca) for measurements on Windows, Linux and macOS.
+
 As a library author, consider Nyquest if you:
 
 - want to provide a flexible way for users to choose their HTTP client implementation,

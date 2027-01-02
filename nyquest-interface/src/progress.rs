@@ -39,11 +39,9 @@ pub struct Progress {
 /// [`ProgressReporter::report`] with complete [`Progress`] snapshots.
 ///
 /// The trait does not depend on Tokio or any other async runtime.
-/// `report()` is synchronous, lightweight, and must not block network
-/// transfer callbacks. It must not execute user code directly; the concrete
-/// reporter implementation in the `nyquest` facade is responsible for
-/// delivering progress to users without running user callbacks on backend
-/// threads (for async) or with appropriate synchronization (for blocking).
+/// `report()` runs synchronously and should return promptly. The blocking
+/// facade invokes the user's callback on the reporting thread, which may
+/// be a backend worker. The async facade publishes snapshots to a stream.
 pub trait ProgressReporter: Send + Sync {
     /// Reports a complete cumulative progress snapshot.
     fn report(&self, progress: Progress);

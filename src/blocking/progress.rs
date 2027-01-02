@@ -8,8 +8,7 @@ use nyquest_interface::ProgressReporter;
 
 /// Callback-backed reporter for blocking progress reporting.
 ///
-/// The callback is invoked synchronously from [`ProgressReporter::report`],
-/// which for blocking transfers runs on the calling thread.
+/// [`ProgressReporter::report`] invokes the callback on the reporting thread.
 pub(crate) struct CallbackProgressReporter<F> {
     callback: F,
 }

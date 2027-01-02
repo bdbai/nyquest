@@ -72,7 +72,9 @@ impl BlockingClient {
     /// Sends a request with progress reporting.
     ///
     /// The `on_progress` callback is invoked with complete [`crate::Progress`]
-    /// snapshots.
+    /// snapshots. It runs synchronously on the reporting thread, which may
+    /// be a backend worker thread. Return promptly: blocking can stall the
+    /// transfer, and waiting for the same transfer can deadlock.
     #[cfg(feature = "progress")]
     pub fn request_with_progress(
         &self,

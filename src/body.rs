@@ -214,6 +214,11 @@ impl<S> Part<S> {
     }
 }
 
+#[cfg(any(
+    feature = "blocking-stream",
+    feature = "async-stream",
+    all(feature = "multipart", any(feature = "blocking", feature = "async"))
+))]
 pub(crate) mod private {
     pub trait IntoSizedStream<B> {
         fn into_stream(self, size: u64) -> B;

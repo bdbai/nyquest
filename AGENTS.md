@@ -187,7 +187,8 @@ update this file when the design intentionally changes.
 - When reqwest reuses an ambient Tokio runtime, the caller keeps it alive.
 - Bound pending WebSocket receive queues. After a WebSocket error, further
   operations on either half are unspecified. The blocking iterator still fuses.
-- Backend threads never execute user-provided callbacks (progress, etc.).
+- Document callback threading per API. Callbacks running on backend threads
+  should return promptly and never wait for work that needs the same thread.
 - Progress design: support blocking+async and upload+download; expose GCD of
   backend progress; `nyquest-interface` stays channel/sync-free abstraction.
 

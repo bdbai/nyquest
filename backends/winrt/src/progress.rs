@@ -128,8 +128,7 @@ impl WinrtProgressTracker {
 /// bytes actually yielded to the user, primed so the header offset captured
 /// from the send operation applies consistently.
 ///
-/// All callbacks only report through [`ProgressReporter`]; backend threads
-/// never execute user code.
+/// [`ProgressReporter`] may invoke a blocking client's callback inline.
 pub(crate) struct WinrtProgressSink {
     state: Mutex<WinrtProgressSinkState>,
 }
